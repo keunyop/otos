@@ -1,14 +1,14 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import {
   S3Client,
   GetObjectCommand,
-  PutObjectCommand,
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { fromWebToken } from "@aws-sdk/credential-providers";
 import { getVercelOidcToken } from "@vercel/oidc";
+import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { pool, rows, need, uuid, Problem } from "./db";
 import { imageTypes, imageHelp, MAX_BYTES } from "./types";
@@ -66,27 +66,22 @@ export async function prepare(
   );
   const id = randomUUID(),
     Key = "otos/sheets/" + id;
-  const url = await getSignedUrl(
-    s3,
-    new PutObjectCommand({
-      Bucket,
-      Key,
-      ContentType: mime,
-      ContentLength: size,
-      ChecksumSHA256: checksum,
-      IfNoneMatch: "*",
-    }),
-    {
-      expiresIn: 240,
-      unhoistableHeaders: new Set(["x-amz-checksum-sha256"]),
-      signableHeaders: new Set(["content-type", "if-none-match"]),
+  const grant = await createPresignedPost(s3, {
+    Bucket,
+    Key,
+    Expires: 240,
+    Fields: {
+      "Content-Type": mime,
+      "x-amz-checksum-algorithm": "SHA256",
+      "x-amz-checksum-sha256": checksum,
     },
-  );
+    Conditions: [["content-length-range", size, size]],
+  });
   await pool.query(
     "insert into otos.uploads(id,setlist,owner,object_key,mime,size,checksum) values($1,$2,$3,$4,$5,$6,$7)",
     [id, set, owner, Key, mime, size, checksum],
   );
-  return { id, url };
+  return { id, ...grant };
 }
 export async function verify(owner: string, id: string) {
   const [u] = await rows<Upload>(
@@ -103,14 +98,16 @@ export async function verify(owner: string, id: string) {
     }),
   );
   need(
-    file.ContentLength === u.size &&
-      file.ChecksumSHA256 === u.checksum &&
-      file.ContentType === u.mime &&
-      file.Body,
+    file.ContentLength === u.size && file.ContentType === u.mime && file.Body,
     400,
     imageHelp,
   );
   const buffer = Buffer.from(await file.Body.transformToByteArray());
+  need(
+    createHash("sha256").update(buffer).digest("base64") === u.checksum,
+    400,
+    "The photo was interrupted. Upload it again.",
+  );
   try {
     const src = sharp(buffer, {
       limitInputPixels: 70000000,

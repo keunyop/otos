@@ -33,34 +33,22 @@ type Photo = {
   file?: File;
   src: string;
   id?: string;
-  sent?: boolean;
+  stage?: "Uploading…" | "Checking photo…";
   ready: boolean;
-  progress: number;
   failure?: string;
 };
-function send(
-  url: string,
-  file: File,
-  checksum: string,
-  update: (n: number) => void,
-) {
-  return new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
-    xhr.timeout = 150000;
-    xhr.setRequestHeader("Content-Type", file.type);
-    xhr.setRequestHeader("x-amz-checksum-sha256", checksum);
-    xhr.setRequestHeader("If-None-Match", "*");
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) update(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(new Error("Upload failed. Retry this photo."));
-    xhr.onerror = xhr.ontimeout = () =>
-      reject(new Error("Could not reach photo storage. Retry this photo."));
-    xhr.send(file);
+async function send(url: string, fields: Record<string, string>, file: File) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.append(name, value);
+  form.append("file", file);
+  // S3 checks the signed POST policy. The same-origin verification endpoint
+  // checks the stored bytes before the client marks this page as ready.
+  await fetch(url, {
+    method: "POST",
+    mode: "no-cors",
+    credentials: "omit",
+    body: form,
+    signal: AbortSignal.timeout(150000),
   });
 }
 export function Editor({ list, song }: { list: Setlist; song?: Song }) {
@@ -74,7 +62,6 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
       id,
       src: "/api/sheet/" + id,
       ready: true,
-      progress: 100,
     })),
   );
   const [busy, setBusy] = useState(false),
@@ -119,7 +106,6 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
         src,
         file,
         ready: false,
-        progress: 0,
       });
     }
     setPhotos((current) => [...current, ...add]);
@@ -136,33 +122,27 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
   }
   async function upload(p: Photo) {
     if (p.ready) return p.id!;
-    let id = p.id;
     try {
-      update(p.key, { failure: "", progress: 0 });
-      if (!p.sent) {
-        const file = p.file!,
-          digest = await crypto.subtle.digest(
-            "SHA-256",
-            await file.arrayBuffer(),
-          );
-        const checksum = btoa(String.fromCharCode(...new Uint8Array(digest)));
-        const grant = await action("prepare-photo", {
-          set: list.id,
-          mime: file.type,
-          size: file.size,
-          checksum,
-        });
-        await send(grant.url, file, checksum, (n) =>
-          update(p.key, { progress: n }),
+      update(p.key, { failure: "", stage: "Uploading…" });
+      const file = p.file!,
+        digest = await crypto.subtle.digest(
+          "SHA-256",
+          await file.arrayBuffer(),
         );
-        id = grant.id;
-        update(p.key, { id, sent: true });
-      }
-      await action("verify-photo", { set: list.id, id });
-      update(p.key, { ready: true, progress: 100 });
-      return id!;
+      const checksum = btoa(String.fromCharCode(...new Uint8Array(digest)));
+      const grant = await action("prepare-photo", {
+        set: list.id,
+        mime: file.type,
+        size: file.size,
+        checksum,
+      });
+      await send(grant.url, grant.fields, file);
+      update(p.key, { stage: "Checking photo…" });
+      await action("verify-photo", { set: list.id, id: grant.id });
+      update(p.key, { ready: true, id: grant.id, stage: undefined });
+      return grant.id as string;
     } catch (e) {
-      update(p.key, { failure: message(e) });
+      update(p.key, { failure: message(e), stage: undefined });
       throw e;
     }
   }
@@ -291,11 +271,9 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
                     ? "Ready"
                     : p.failure
                       ? "Upload failed"
-                      : busy
-                        ? p.progress + "% uploaded"
-                        : "Selected"}
+                      : (p.stage ?? "Selected")}
                 </small>
-                {busy && !p.ready && <progress max={100} value={p.progress} />}
+                {p.stage && <progress aria-label={p.stage} />}
               </div>
               <div className="moves">
                 <button
