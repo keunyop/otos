@@ -1,0 +1,38 @@
+export type Member = { id: string; name: string };
+export type Setlist = {
+  id: string;
+  title: string;
+  date: string;
+  owner: string;
+  count: number;
+};
+export type Song = {
+  id: string;
+  title: string;
+  description: string;
+  owner: string;
+  pages: string[];
+  likes: number;
+  liked: boolean;
+};
+export type Note = { id: string; name: string; author: string; body: string };
+export const longDate = (date: string) =>
+  new Intl.DateTimeFormat("en-CA", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(date + "T12:00:00Z"));
+export const vancouverToday = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Vancouver",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+export const MAX_PAGES = 16;
+export const MAX_BYTES = 20 * 1024 * 1024;
+export const imageTypes = ["image/jpeg", "image/png", "image/webp"];
+export const imageHelp =
+  "Choose a JPEG, PNG or WebP image up to 20 MB. For HEIC photos, export as JPEG or use Most Compatible in iPhone camera settings.";
