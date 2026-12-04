@@ -64,7 +64,7 @@ export default async function SetPage({ params }: Props) {
       <h1>{list.title}</h1>
       <div className="actions">
         <AddSong set={list.id} />
-        <Share set={list.id} title={list.title} />
+        <Share url={origin() + "/setlists/" + list.id} title={list.title} />
       </div>
       <section>
         <h2 className="sectionTitle">

@@ -1,0 +1,18 @@
+{
+  "CORSRules": [
+    {
+      "AllowedOrigins": [
+        "https://otos-khaki.vercel.app"
+      ],
+      "AllowedMethods": [
+        "PUT"
+      ],
+      "AllowedHeaders": [
+        "content-type",
+        "if-none-match",
+        "x-amz-checksum-sha256"
+      ],
+      "MaxAgeSeconds": 600
+    }
+  ]
+}

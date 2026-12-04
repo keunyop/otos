@@ -110,61 +110,50 @@ export function AddSong({ set }: { set: string }) {
     </button>
   );
 }
-export function Share({ set, title }: { set: string; title: string }) {
-  const [copy, setCopy] = useState(false),
-    [done, setDone] = useState(false),
-    [manual, setManual] = useState("");
-  async function share() {
-    const url = new URL("/setlists/" + set, location.origin).href;
-    if (navigator.share && !copy) {
-      try {
-        await navigator.share({ title, url });
-        return;
-      } catch (e) {
-        if ((e as Error).name === "AbortError") return;
-        setCopy(true);
-      }
-    }
+export function Share({ url, title }: { url: string; title: string }) {
+  const [done, setDone] = useState(false);
+  const [manual, setManual] = useState(false);
+  async function copyLink() {
     try {
       await navigator.clipboard.writeText(url);
       setDone(true);
       setTimeout(() => setDone(false), 2400);
     } catch {
-      setManual(url);
+      setManual(true);
     }
+  }
+  async function share() {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch (error) {
+        if ((error as Error).name === "AbortError") return;
+      }
+    }
+    await copyLink();
   }
   return (
     <>
       <button className="outline" onClick={share}>
-        {done ? <Check /> : copy ? <Copy /> : <Share2 />}
-        {done ? "Link copied" : copy ? "Copy link" : "Share setlist"}
+        {done ? <Check /> : <Share2 />}
+        {done ? "Link copied" : "Share setlist"}
       </button>
-      {!done && !copy && (
-        <button
-          className="copy"
-          aria-label="Copy link"
-          title="Copy link"
-          onClick={async () => {
-            const url = location.origin + "/setlists/" + set;
-            try {
-              await navigator.clipboard.writeText(url);
-              setDone(true);
-              setTimeout(() => setDone(false), 2400);
-            } catch {
-              setManual(url);
-            }
-          }}
-        >
-          <Copy size={17} />
-        </button>
-      )}
+      <button
+        className="copy"
+        aria-label="Copy link"
+        title="Copy link"
+        onClick={copyLink}
+      >
+        <Copy size={17} />
+      </button>
       {manual && (
-        <Modal title="Copy link" close={() => setManual("")}>
+        <Modal title="Copy link" close={() => setManual(false)}>
           <input
             readOnly
-            value={manual}
+            value={url}
             aria-label="Setlist link"
-            onFocus={(e) => e.target.select()}
+            onFocus={(event) => event.target.select()}
           />
         </Modal>
       )}
