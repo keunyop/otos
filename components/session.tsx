@@ -113,7 +113,7 @@ export function Shell({
   }
   return (
     <Context.Provider value={{ user, run: (fn) => (user ? fn() : open(fn)) }}>
-      <header className="mast">
+      <header className="mast" data-member={user ? "true" : undefined}>
         <div className="mastInner">
           <Link href="/" className="brand" aria-label="otos home">
             <AudioLines aria-hidden="true" />
@@ -127,7 +127,7 @@ export function Shell({
               disabled={busy}
               aria-label={"Sign out as " + user.name}
             >
-              {user.name}
+              <span>{user.name}</span>
               <LogOut size={16} />
             </button>
           ) : (

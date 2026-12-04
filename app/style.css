@@ -699,3 +699,13 @@ dialog:has(.viewer)[open] {
     display: none;
   }
 }
+.account span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account svg, .brand { flex-shrink: 0; }
+@media (max-width: 600px) {
+  .mast[data-member] .brandline { display: none; }
+  .account { min-width: 0; max-width: 65%; }
+}
