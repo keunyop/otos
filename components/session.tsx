@@ -119,7 +119,7 @@ export function Shell({
             <AudioLines aria-hidden="true" />
             okos
           </Link>
-          <span className="brandline">One King One Sound</span>
+          <span className="brandline">One King! One Sound~</span>
           {user ? (
             <button
               className="account"

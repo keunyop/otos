@@ -32,7 +32,7 @@ export function GET() {
             fontSize: 48,
           }}
         >
-          One King One Sound
+          One King! One Sound~
         </div>
       </div>
     ),

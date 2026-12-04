@@ -39,7 +39,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
           url: origin() + "/share-image",
           width: 1200,
           height: 630,
-          alt: "okos · One King One Sound",
+          alt: "okos · One King! One Sound~",
         },
       ],
     },
