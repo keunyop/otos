@@ -1,6 +1,6 @@
-# otos
+# okos
 
-One Team. One Sound. A mobile setlist and sheet music app for a worship band.
+One King One Sound. A mobile setlist and sheet music app for a worship band.
 
 ## Run locally
 

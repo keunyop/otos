@@ -13,7 +13,7 @@ export async function POST(
       req.headers.get("origin") === new URL(req.url).origin ||
         req.headers.get("origin") === origin(),
       403,
-      "Open otos and try again.",
+      "Open okos and try again.",
     );
     need(
       req.headers.get("content-type")?.startsWith("application/json"),
@@ -21,7 +21,8 @@ export async function POST(
       "Please send a JSON request.",
     );
     const raw = await req.text();
-    need(raw.length < 24000, 413, "This request is too large.");
+    if (action !== "sign-in" && action !== "sign-up")
+      need(raw.length < 24000, 413, "This request is too large.");
     let b;
     try {
       b = JSON.parse(raw);
@@ -48,11 +49,9 @@ export async function POST(
           "Use 3–28 letters, numbers or underscores for your username.",
         );
         need(
-          typeof b.password === "string" &&
-            b.password.length >= 10 &&
-            b.password.length <= 128,
+          typeof b.password === "string" && b.password !== "",
           400,
-          "Use a password with 10–128 characters.",
+          "Enter a password.",
         );
         const email = name.toLowerCase() + "@members.otos.invalid";
         await limitAuth(req, name.toLowerCase());
@@ -103,7 +102,7 @@ export async function POST(
     if (e instanceof Problem)
       return Response.json({ error: e.message }, { status: e.status });
     console.error(
-      "otos request failed",
+      "okos request failed",
       e instanceof Error ? e.name : "UnknownError",
       (e as { code?: string })?.code ?? "",
     );

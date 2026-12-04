@@ -5,9 +5,9 @@ import "./style.css";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   metadataBase: new URL(origin()),
-  title: { default: "otos · One Team. One Sound.", template: "%s · otos" },
+  title: { default: "okos · One King One Sound", template: "%s · okos" },
   description: "Setlists and sheet music for your worship band.",
-  openGraph: { siteName: "otos", images: ["/share-image"] },
+  openGraph: { siteName: "okos", images: ["/share-image"] },
 };
 export default async function Layout({
   children,

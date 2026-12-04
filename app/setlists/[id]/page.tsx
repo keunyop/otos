@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     alternates: { canonical: url },
     openGraph: {
       type: "website",
-      siteName: "otos",
+      siteName: "okos",
       title,
       description: "View the song order and sheet music.",
       url,
@@ -39,7 +39,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
           url: origin() + "/share-image",
           width: 1200,
           height: 630,
-          alt: "otos · One Team. One Sound.",
+          alt: "okos · One King One Sound",
         },
       ],
     },

@@ -22,7 +22,7 @@ export function GET() {
             letterSpacing: -18,
           }}
         >
-          otos
+          okos
         </div>
         <div
           style={{
@@ -32,7 +32,7 @@ export function GET() {
             fontSize: 48,
           }}
         >
-          One Team. One Sound.
+          One King One Sound
         </div>
       </div>
     ),

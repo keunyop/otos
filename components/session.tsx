@@ -115,11 +115,11 @@ export function Shell({
     <Context.Provider value={{ user, run: (fn) => (user ? fn() : open(fn)) }}>
       <header className="mast" data-member={user ? "true" : undefined}>
         <div className="mastInner">
-          <Link href="/" className="brand" aria-label="otos home">
+          <Link href="/" className="brand" aria-label="okos home">
             <AudioLines aria-hidden="true" />
-            otos
+            okos
           </Link>
-          <span className="brandline">One Team. One Sound.</span>
+          <span className="brandline">One King One Sound</span>
           {user ? (
             <button
               className="account"
@@ -141,7 +141,7 @@ export function Shell({
       {children}
       {login && (
         <Modal
-          title={signup ? "Create an account" : "Sign in to otos"}
+          title={signup ? "Create an account" : "Sign in to okos"}
           close={dismiss}
         >
           <form onSubmit={submit}>
@@ -164,13 +164,8 @@ export function Shell({
                 type="password"
                 autoComplete={signup ? "new-password" : "current-password"}
                 required
-                minLength={10}
-                maxLength={128}
               />
             </label>
-            {signup && (
-              <small>Use at least 10 characters for your password.</small>
-            )}
             {error && <p role="alert">{error}</p>}
             <button className="primary wide" disabled={busy}>
               {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
@@ -185,7 +180,7 @@ export function Shell({
             >
               {signup
                 ? "Already have an account? Sign in"
-                : "New to otos? Create an account"}
+                : "New to okos? Create an account"}
             </button>
           </form>
         </Modal>

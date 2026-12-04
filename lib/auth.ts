@@ -17,14 +17,14 @@ function makeAuth() {
     dialect: new PostgresDialect({ pool }),
   }).withSchema("otos");
   return betterAuth({
-    appName: "otos",
+    appName: "okos",
     baseURL: origin(),
     secret: process.env.BETTER_AUTH_SECRET,
     database: { db, type: "postgres" },
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 10,
-      maxPasswordLength: 128,
+      minPasswordLength: 1,
+      maxPasswordLength: Number.POSITIVE_INFINITY,
     },
     session: {
       expiresIn: 60 * 60 * 24 * 30,
