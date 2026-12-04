@@ -704,8 +704,16 @@ dialog:has(.viewer)[open] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.account svg, .brand { flex-shrink: 0; }
+.account svg,
+.brand {
+  flex-shrink: 0;
+}
 @media (max-width: 600px) {
-  .mast[data-member] .brandline { display: none; }
-  .account { min-width: 0; max-width: 65%; }
+  .mast[data-member] .brandline {
+    display: none;
+  }
+  .account {
+    min-width: 0;
+    max-width: 65%;
+  }
 }

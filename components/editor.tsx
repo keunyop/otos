@@ -53,9 +53,7 @@ async function send(url: string, fields: Record<string, string>, file: File) {
 }
 export function Editor({ list, song }: { list: Setlist; song?: Song }) {
   const router = useRouter(),
-    { run } = useSession(),
-    [title, setTitle] = useState(song?.title ?? ""),
-    [description, setDescription] = useState(song?.description ?? "");
+    { run } = useSession();
   const [photos, setPhotos] = useState<Photo[]>(
     (song?.pages ?? []).map((id) => ({
       key: id,
@@ -146,7 +144,7 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
       throw e;
     }
   }
-  async function save() {
+  async function save(title: string, description: string) {
     if (active.current) return;
     active.current = true;
     setBusy(true);
@@ -185,9 +183,15 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
       setState("");
     }
   }
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    run(save);
+    const values = new FormData(e.currentTarget);
+    run(() =>
+      save(
+        String(values.get("title") ?? ""),
+        String(values.get("description") ?? ""),
+      ),
+    );
   }
   async function retry(p: Photo) {
     if (active.current) return;
@@ -217,8 +221,8 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
             <input
               required
               maxLength={160}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              name="title"
+              defaultValue={song?.title ?? ""}
               autoComplete="off"
             />
           </label>
@@ -227,8 +231,8 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
             <textarea
               rows={2}
               maxLength={4000}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              name="description"
+              defaultValue={song?.description ?? ""}
             />
           </label>
           <div className="label">
