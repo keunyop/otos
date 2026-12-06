@@ -755,3 +755,50 @@ dialog:has(.viewer)[open] {
   width: 100%;
   margin: 8px 0;
 }
+
+.editTitle,
+.songOrderTitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.editTitle h1 {
+  min-width: 0;
+}
+.editTitle .icon,
+.songOrderTitle .icon {
+  flex: none;
+}
+.songOrderTitle {
+  margin: 22px 0 12px;
+}
+.songOrderTitle h2 {
+  margin: 0;
+}
+.queueVideo iframe {
+  width: 100%;
+  height: auto;
+  min-height: 200px;
+  aspect-ratio: 16/9;
+}
+.songMatches {
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+}
+.songMatches button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  background: none;
+  border: 0;
+}
+.songMatches small {
+  display: block;
+}
+.songMatches li + li {
+  border-top: 1px solid var(--line);
+}

@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Heart, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
+import { Send, Heart, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
 import { useSession, Modal } from "./session";
 import { DeleteButton } from "./set-actions";
 import { action, message } from "./client";
@@ -172,8 +172,9 @@ export function Discussion({
         }}
       >
         <label>
-          Add a comment
           <textarea
+            aria-label="Comment"
+            placeholder="Write a comment…"
             required
             maxLength={2000}
             value={body}
@@ -181,8 +182,8 @@ export function Discussion({
             rows={2}
           />
         </label>
-        <button className="primary" disabled={busy}>
-          Post comment
+        <button className="primary" aria-label="Post comment" disabled={busy}>
+          <Send size={18} />
         </button>
       </form>
       {error && <p role="alert">{error}</p>}

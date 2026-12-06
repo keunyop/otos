@@ -1,13 +1,16 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { UploadTake, CloudTakes, type CloudTake } from "./cloud-recordings";
 import { Mic, Square } from "lucide-react";
 import { takesFor, writeTake, type Take } from "@/lib/takes";
 
 function Recording({
+  saved,
   take,
   title,
   remove,
 }: {
+  saved: boolean;
   take: Take;
   title: string;
   remove: () => void;
@@ -40,6 +43,7 @@ function Recording({
             aria-label={"Practice recording of " + title}
           />
           <div className="actions">
+            <UploadTake take={take} saved={saved} />
             <a
               className="outline"
               href={src}
@@ -63,7 +67,15 @@ function Recording({
   );
 }
 
-export function Recorder({ song, title }: { song: string; title: string }) {
+export function Recorder({
+  song,
+  title,
+  cloud,
+}: {
+  song: string;
+  title: string;
+  cloud: CloudTake[];
+}) {
   const [takes, setTakes] = useState<Take[]>([]),
     [error, setError] = useState(""),
     [phase, setPhase] = useState<"idle" | "asking" | "recording" | "saving">(
@@ -213,10 +225,7 @@ export function Recorder({ song, title }: { song: string; title: string }) {
   return (
     <section className="rehearsal">
       <h2>Practice recordings</h2>
-      <p>
-        Record with your microphone. Takes are saved in this browser on this
-        device.
-      </p>
+
       {phase === "recording" ? (
         <button
           className="destructive"
@@ -248,12 +257,14 @@ export function Recorder({ song, title }: { song: string; title: string }) {
           .map((t) => (
             <Recording
               key={t.id}
+              saved={cloud.some((c) => c.id === t.id)}
               take={t}
               title={title}
               remove={() => remove(t.id)}
             />
           ))}
       </ul>
+      <CloudTakes song={song} takes={cloud} />
     </section>
   );
 }

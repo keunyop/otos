@@ -1,3 +1,4 @@
+import { audioAction } from "@/lib/cloud-audio";
 import { after } from "next/server";
 import { auth, limitAuth, member, origin } from "@/lib/auth";
 import { mutate } from "@/lib/actions";
@@ -82,7 +83,11 @@ export async function POST(
     }
     const current = await member();
     need(current, 401, "Sign in to continue.");
-    const data = await mutate(action, b, current.id);
+    const data = ["prepare-audio", "verify-audio", "delete-audio"].includes(
+      action,
+    )
+      ? await audioAction(action, b, current.id)
+      : await mutate(action, b, current.id);
     if (
       [
         "delete-setlist",
@@ -90,6 +95,8 @@ export async function POST(
         "edit-song",
         "add-song",
         "prepare-photo",
+        "delete-audio",
+        "prepare-audio",
       ].includes(action)
     )
       after(() =>

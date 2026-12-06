@@ -1,10 +1,11 @@
 import { listeningUrl } from "./listening";
 import { transaction, need, uuid, field } from "./db";
 import { MAX_PAGES } from "./types";
-import { prepare, verify } from "./storage";
+import { prepare, verify, copyPage } from "./storage";
 export type Input = Record<string, unknown>;
 export async function mutate(action: string, b: Input, user: string) {
   const set = uuid(b.set);
+  if (action === "copy-photo") return copyPage(user, set, uuid(b.id));
   if (action === "prepare-photo")
     return prepare(user, set, b.mime, b.size, b.checksum);
   if (action === "verify-photo") {
@@ -126,8 +127,16 @@ export async function mutate(action: string, b: Input, user: string) {
       );
       if (!song)
         await c.query(
-          "insert into otos.songs(id,setlist,owner,title,description,listening_url,position) select $1,$2,$3,$4,$5,$6,coalesce(max(position),0)+1 from otos.songs where setlist=$2",
-          [id, set, user, title, description, url],
+          "insert into otos.songs(id,setlist,owner,title,description,listening_url,library_id,position) select $1,$2,$3,$4,$5,$6,coalesce((select coalesce(library_id,id) from otos.songs where id=$7),$1),coalesce(max(position),0)+1 from otos.songs where setlist=$2",
+          [
+            id,
+            set,
+            user,
+            title,
+            description,
+            url,
+            b.source ? uuid(b.source) : null,
+          ],
         );
       else {
         await c.query(

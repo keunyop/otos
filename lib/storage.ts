@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import {
   S3Client,
+  CopyObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
@@ -12,8 +13,8 @@ import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { pool, rows, need, uuid, Problem } from "./db";
 import { imageTypes, imageHelp, MAX_BYTES } from "./types";
-const Bucket = "otos-images-278912422914-us-west-2-an";
-const s3 = new S3Client({
+export const Bucket = "otos-images-278912422914-us-west-2-an";
+export const s3 = new S3Client({
   region: "us-west-2",
   credentials: process.env.OTOS_AWS_ROLE_ARN
     ? async () =>
@@ -150,7 +151,35 @@ export async function readPage(id: string) {
     { expiresIn: 300 },
   );
 }
+export async function copyPage(owner: string, set: string, source: string) {
+  const id = randomUUID(),
+    key = "otos/sheets/" + id;
+  const result = await rows<{ original: string }>(
+    `with source as (select u.* from otos.uploads u join otos.pages p on p.id=u.id where u.id=$1 and u.verified),
+ reserved as (insert into otos.uploads(id,setlist,owner,object_key,mime,size,checksum,width,height) select $2,$3,$4,$5,mime,size,checksum,width,height from source returning id)
+ select object_key as original from source,reserved`,
+    [uuid(source), id, set, owner, key],
+  );
+  need(
+    result.length,
+    404,
+    "The selected sheet is unavailable. Search for the song again.",
+  );
+  await s3.send(
+    new CopyObjectCommand({
+      Bucket,
+      Key: key,
+      CopySource: Bucket + "/" + result[0].original,
+    }),
+  );
+  await pool.query("update otos.uploads set verified=true where id=$1", [id]);
+  return { id };
+}
 export async function cleanStorage() {
+  await pool.query(
+    "delete from otos.recordings where not verified and created_at < now()-interval '1 day'",
+  );
+
   await pool.query(
     `delete from otos.uploads u where u.created_at<now()-interval '1 day' and not exists(select 1 from otos.pages p where p.id=u.id)`,
   );

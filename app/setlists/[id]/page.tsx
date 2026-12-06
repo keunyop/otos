@@ -1,24 +1,12 @@
+import { Playlist } from "@/components/playlist";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import {
-  CalendarDays,
-  ChevronLeft,
-  ArrowUpRight,
-  Music2,
-  Files,
-  Heart,
-} from "lucide-react";
+import { CalendarDays, ChevronLeft, Music2, Files, Heart } from "lucide-react";
 import type { Metadata } from "next";
 import { getSet, getSongs } from "@/lib/read";
 import { longDate } from "@/lib/types";
 import { member, origin } from "@/lib/auth";
-import {
-  AddSong,
-  SetForm,
-  DeleteButton,
-  Share,
-  Move,
-} from "@/components/set-actions";
+import { AddSong, SetForm, Share, Move } from "@/components/set-actions";
 type Props = { params: Promise<{ id: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const list = await getSet((await params).id);
@@ -61,15 +49,23 @@ export default async function SetPage({ params }: Props) {
         <CalendarDays size={16} />
         {longDate(list.date)}
       </div>
-      <h1>{list.title}</h1>
+      <div className="editTitle">
+        <h1>{list.title}</h1>
+        {manager && <SetForm list={list} />}
+      </div>
       <div className="actions">
         <AddSong set={list.id} />
         <Share url={origin() + "/setlists/" + list.id} title={list.title} />
       </div>
       <section>
-        <h2 className="sectionTitle">
-          Song order <span className="count">{songs.length}</span>
-        </h2>
+        <Playlist
+          count={songs.length}
+          tracks={songs.flatMap((s) =>
+            s.listening_url
+              ? [{ id: s.id, title: s.title, url: s.listening_url }]
+              : [],
+          )}
+        />
         {!songs.length ? (
           <div className="archiveEmpty">
             <Music2 />
@@ -94,10 +90,6 @@ export default async function SetPage({ params }: Props) {
                       <Heart size={14} />
                       {s.likes}
                     </small>
-                    <span className="viewLink">
-                      {s.pages.length ? "View sheet music" : "View song"}{" "}
-                      <ArrowUpRight size={16} />
-                    </span>
                   </Link>
                   {manager && (
                     <Move
@@ -113,19 +105,6 @@ export default async function SetPage({ params }: Props) {
           </ol>
         )}
       </section>
-      {manager && (
-        <details className="manage">
-          <summary>Manage setlist</summary>
-          <div className="actions">
-            <SetForm list={list} />
-            <DeleteButton
-              what="setlist"
-              data={{ set: list.id }}
-              destination="/"
-            />
-          </div>
-        </details>
-      )}
     </main>
   );
 }

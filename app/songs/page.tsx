@@ -1,0 +1,60 @@
+import Link from "next/link";
+import { searchSongs } from "@/lib/library";
+export default async function Library({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; page?: string }>;
+}) {
+  const params = await searchParams,
+    q = String(params.q ?? "").slice(0, 160),
+    page = Math.max(1, Math.min(100000, parseInt(params.page ?? "1") || 1));
+  const songs = await searchSongs(q, (page - 1) * 30, 31);
+  const href = (p: number) =>
+    "/songs?q=" + encodeURIComponent(q) + "&page=" + p;
+  return (
+    <main>
+      <Link href="/" className="back">
+        ← Setlists
+      </Link>
+      <h1>Song library</h1>
+      <form action="/songs">
+        <label>
+          Search by song title
+          <input type="search" name="q" defaultValue={q} maxLength={160} />
+        </label>
+        <button className="primary">Search</button>
+      </form>
+      <ul className="index">
+        {songs.slice(0, 30).map((s) => (
+          <li key={s.id}>
+            <Link href={"/setlists/" + s.setlist + "/songs/" + s.id}>
+              <div>
+                <strong>{s.title}</strong>
+                <small>{s.service}</small>
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {!songs.length && (
+        <p>
+          {q
+            ? "No matching songs."
+            : "Songs will appear here when added to a setlist."}
+        </p>
+      )}
+      <div className="actions">
+        {page > 1 && (
+          <Link className="outline" href={href(page - 1)}>
+            Previous page
+          </Link>
+        )}
+        {songs.length > 30 && (
+          <Link className="outline" href={href(page + 1)}>
+            Next page
+          </Link>
+        )}
+      </div>
+    </main>
+  );
+}

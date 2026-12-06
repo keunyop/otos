@@ -1,4 +1,7 @@
 "use client";
+import { SongMatches } from "./song-matches";
+import { DeleteButton } from "./set-actions";
+import type { LibrarySong } from "@/lib/library";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -31,6 +34,7 @@ import {
 type Photo = {
   key: string;
   file?: File;
+  sourcePage?: string;
   src: string;
   id?: string;
   stage?: "Uploading…" | "Checking photo…";
@@ -65,6 +69,30 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [state, setState] = useState("");
+  const formRef = useRef<HTMLFormElement>(null),
+    [query, setQuery] = useState(""),
+    [source, setSource] = useState("");
+  function choose(item: LibrarySong) {
+    const form = formRef.current!;
+    for (const [key, value] of Object.entries({
+      title: item.title,
+      description: item.description,
+      listeningUrl: item.listening_url ?? "",
+    })) {
+      (form.elements.namedItem(key) as HTMLInputElement).value = value;
+    }
+    setQuery("");
+    setSource(item.id);
+    setPhotos((prev) => [
+      ...item.pages.map((id) => ({
+        key: id,
+        sourcePage: id,
+        src: "/api/sheet/" + id,
+        ready: false,
+      })),
+      ...prev.filter((p) => !p.sourcePage),
+    ]);
+  }
   const active = useRef(false),
     songId = useRef(song?.id),
     urls = useRef<string[]>([]);
@@ -122,6 +150,14 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
     if (p.ready) return p.id!;
     try {
       update(p.key, { failure: "", stage: "Uploading…" });
+      if (p.sourcePage) {
+        const copy = await action("copy-photo", {
+          set: list.id,
+          id: p.sourcePage,
+        });
+        update(p.key, { ready: true, id: copy.id, stage: undefined });
+        return copy.id as string;
+      }
       const file = p.file!,
         digest = await crypto.subtle.digest(
           "SHA-256",
@@ -176,6 +212,7 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
         title,
         description,
         listeningUrl,
+        source,
         pages: ids,
       });
       router.push("/setlists/" + list.id);
@@ -220,7 +257,7 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
         {list.title}
       </Link>
       <h1>{song ? "Edit song" : "Add song"}</h1>
-      <form onSubmit={submit}>
+      <form ref={formRef} onSubmit={submit}>
         <fieldset disabled={busy}>
           <label>
             Song title
@@ -228,10 +265,12 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
               required
               maxLength={160}
               name="title"
+              onChange={(e) => setQuery(e.currentTarget.value)}
               defaultValue={song?.title ?? ""}
               autoComplete="off"
             />
           </label>
+          {!song && <SongMatches query={query} choose={choose} />}
           <label>
             Description <em>Optional</em>
             <textarea
@@ -354,6 +393,13 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
           </span>
         </div>
       </form>
+      {song && (
+        <DeleteButton
+          what="song"
+          data={{ set: list.id, song: song.id }}
+          destination={"/setlists/" + list.id}
+        />
+      )}
     </main>
   );
 }

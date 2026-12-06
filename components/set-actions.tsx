@@ -44,7 +44,8 @@ export function SetForm({ list }: { list?: Setlist }) {
   return (
     <>
       <button
-        className={list ? "outline" : "primary"}
+        aria-label={list ? "Edit setlist" : "New setlist"}
+        className={list ? "icon" : "primary"}
         onClick={() =>
           run(() => {
             id.current = list?.id ?? crypto.randomUUID();
@@ -54,7 +55,7 @@ export function SetForm({ list }: { list?: Setlist }) {
         }
       >
         {list ? <Pencil /> : <Plus />}
-        {list ? "Edit setlist" : "New setlist"}
+        {!list && "New setlist"}
       </button>
       {open && (
         <Modal
@@ -92,6 +93,13 @@ export function SetForm({ list }: { list?: Setlist }) {
                   : "Create and add first song"}
             </button>
           </form>
+          {list && (
+            <DeleteButton
+              what="setlist"
+              data={{ set: list.id }}
+              destination="/"
+            />
+          )}
         </Modal>
       )}
     </>

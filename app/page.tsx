@@ -41,7 +41,12 @@ export default async function Home() {
     <main>
       <div className="pageTitle">
         <h1>Setlists</h1>
-        <SetForm />
+        <div className="actions">
+          <Link className="outline" href="/songs">
+            Song library
+          </Link>
+          <SetForm />
+        </div>
       </div>
       <section className="featured">
         <div className="featuredText">

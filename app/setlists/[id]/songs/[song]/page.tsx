@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { getSet, getSongs, getNotes } from "@/lib/read";
 import { member } from "@/lib/auth";
 import { Discussion, Sheets } from "@/components/song-tools";
-import { DeleteButton } from "@/components/set-actions";
+import { rows } from "@/lib/db";
 export default async function SongPage({
   params,
 }: {
@@ -20,6 +20,12 @@ export default async function SongPage({
     index = songs.findIndex((s) => s.id === key),
     song = songs[index];
   if (!song) notFound();
+  const cloud = user
+    ? await rows<{ id: string; created_at: string }>(
+        "select id,created_at::text from otos.recordings where song=$1 and owner=$2 and verified order by created_at desc",
+        [song.id, user.id],
+      )
+    : [];
   const manage = user?.id === song.owner || user?.id === list.owner;
   return (
     <main className="songPage">
@@ -58,46 +64,30 @@ export default async function SongPage({
           </button>
         )}
       </nav>
-      <h1>{song.title}</h1>
+      <div className="editTitle">
+        <h1>{song.title}</h1>
+        {manage && (
+          <Link
+            className="icon"
+            aria-label="Edit song"
+            href={"/setlists/" + id + "/songs/" + key + "/edit"}
+          >
+            <Pencil />
+          </Link>
+        )}
+      </div>
       {song.description && <p className="description">{song.description}</p>}
       {song.listening_url && (
         <Listen key={song.id} url={song.listening_url} title={song.title} />
       )}
-      {manage && (
-        <Link
-          className="textBtn"
-          href={"/setlists/" + id + "/songs/" + key + "/edit#listening-link"}
-        >
-          {song.listening_url ? "Edit listening link" : "Add listening link"}
-        </Link>
-      )}
       <Sheets key={song.id} song={song} />
-      <Recorder key={song.id} song={song.id} title={song.title} />
+      <Recorder cloud={cloud} key={song.id} song={song.id} title={song.title} />
       <Discussion
         set={id}
         song={song}
         notes={await getNotes(song.id)}
         owner={list.owner}
       />
-      {manage && (
-        <details className="manage">
-          <summary>Manage song</summary>
-          <div className="actions">
-            <Link
-              className="outline"
-              href={"/setlists/" + id + "/songs/" + key + "/edit"}
-            >
-              <Pencil />
-              Edit song
-            </Link>
-            <DeleteButton
-              what="song"
-              data={{ set: id, song: key }}
-              destination={"/setlists/" + id}
-            />
-          </div>
-        </details>
-      )}
     </main>
   );
 }
