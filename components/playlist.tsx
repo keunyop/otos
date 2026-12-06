@@ -3,9 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import { Play, SkipForward, X } from "lucide-react";
 import { youtubeId } from "@/lib/listening";
 type Track = { id: string; title: string; url: string };
-function TrackPlayer({ track, next }: { track: Track; next: () => void }) {
-  const host = useRef<HTMLDivElement>(null),
-    [failed, setFailed] = useState(false);
+function TrackPlayer({
+  track,
+  next,
+  unavailable,
+}: {
+  track: Track;
+  next: () => void;
+  unavailable: () => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const onFailure = useRef(unavailable);
+  onFailure.current = unavailable;
   const onEnd = useRef(next);
   onEnd.current = next;
   const video = youtubeId(track.url);
@@ -26,14 +35,14 @@ function TrackPlayer({ track, next }: { track: Track; next: () => void }) {
           if (!disposed && e.data === 0) onEnd.current();
         });
         player.on("error", () => {
-          if (!disposed) setFailed(true);
+          if (!disposed) onFailure.current();
         });
         cleanup = () => {
           void player.destroy().catch(() => {});
         };
       })
       .catch(() => {
-        if (!disposed) setFailed(true);
+        if (!disposed) onFailure.current();
       });
     return () => {
       disposed = true;
@@ -51,12 +60,10 @@ function TrackPlayer({ track, next }: { track: Track; next: () => void }) {
           controls
           autoPlay
           onEnded={next}
-          onError={() => setFailed(true)}
+          onError={() => onFailure.current()}
         />
       )}
-      {failed && (
-        <p>This link cannot play here. Open the source or skip this track.</p>
-      )}
+
       <a className="textBtn" href={track.url} target="_blank" rel="noreferrer">
         Open source
       </a>
@@ -71,8 +78,10 @@ export function Playlist({
   count: number;
 }) {
   const [index, setIndex] = useState(-1);
+  const [skipped, setSkipped] = useState<Track | null>(null);
   const track = tracks[index];
-  const next = () => setIndex((i) => (i + 1 < tracks.length ? i + 1 : -1));
+  const next = () =>
+    setIndex((i) => (i !== index ? i : i + 1 < tracks.length ? i + 1 : -1));
   return (
     <>
       <div className="songOrderTitle">
@@ -83,11 +92,27 @@ export function Playlist({
           className="icon"
           aria-label={track ? "Close playlist" : "Play setlist"}
           disabled={!tracks.length}
-          onClick={() => setIndex(track ? -1 : 0)}
+          onClick={() => {
+            setSkipped(null);
+            setIndex(track ? -1 : 0);
+          }}
         >
           {track ? <X /> : <Play />}
         </button>
       </div>
+      {skipped && (
+        <p role="status">
+          Skipped “{skipped.title}” because its link could not play here.{" "}
+          <a
+            className="textBtn"
+            href={skipped.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open source
+          </a>
+        </p>
+      )}
       {track && (
         <section aria-label="Setlist player">
           <div className="actions">
@@ -98,7 +123,15 @@ export function Playlist({
               <SkipForward />
             </button>
           </div>
-          <TrackPlayer key={track.id} track={track} next={next} />
+          <TrackPlayer
+            key={track.id}
+            track={track}
+            next={next}
+            unavailable={() => {
+              setSkipped(track);
+              next();
+            }}
+          />
         </section>
       )}
     </>
