@@ -35,6 +35,16 @@ export async function POST(
       400,
       "Please check the request.",
     );
+    const displayName = () => {
+      const name =
+        typeof b.displayName === "string" ? b.displayName.trim() : "";
+      need(
+        name.length > 0 && name.length <= 80,
+        400,
+        "Enter a name of up to 80 characters.",
+      );
+      return name;
+    };
     if (action === "sign-in" || action === "sign-up" || action === "sign-out") {
       let result: Response;
       if (action === "sign-out")
@@ -54,21 +64,18 @@ export async function POST(
           400,
           "Enter a password.",
         );
-        const displayName =
-          typeof b.displayName === "string" ? b.displayName.trim() : "";
-        if (action === "sign-up")
-          need(
-            displayName.length > 0 && displayName.length <= 80,
-            400,
-            "Enter a name of up to 80 characters.",
-          );
         const email = name.toLowerCase() + "@members.otos.invalid";
         await limitAuth(req, name.toLowerCase());
         result =
           action === "sign-up"
             ? await auth().api.signUpEmail({
                 headers: req.headers,
-                body: { name, displayName, email, password: b.password },
+                body: {
+                  name,
+                  displayName: displayName(),
+                  email,
+                  password: b.password,
+                },
                 asResponse: true,
               })
             : await auth().api.signInEmail({
@@ -91,6 +98,13 @@ export async function POST(
     }
     const current = await member();
     need(current, 401, "Sign in to continue.");
+    if (action === "update-name") {
+      await auth().api.updateUser({
+        headers: req.headers,
+        body: { displayName: displayName() },
+      });
+      return Response.json({ ok: true });
+    }
     const data = ["prepare-audio", "verify-audio", "delete-audio"].includes(
       action,
     )

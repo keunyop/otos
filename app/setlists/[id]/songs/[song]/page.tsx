@@ -10,7 +10,9 @@ import { Discussion, Sheets } from "@/components/song-tools";
 import { rows } from "@/lib/db";
 export default async function SongPage({
   params,
+  searchParams,
 }: {
+  searchParams: Promise<{ reader?: string }>;
   params: Promise<{ id: string; song: string }>;
 }) {
   const { id, song: key } = await params,
@@ -27,6 +29,7 @@ export default async function SongPage({
         [song.id],
       )
     : [];
+  const { reader } = await searchParams;
   const manage = user?.id === song.owner || user?.id === list.owner;
   return (
     <main className="songPage" key={song.id}>
@@ -83,7 +86,16 @@ export default async function SongPage({
       {song.listening_url && (
         <Listen url={song.listening_url} title={song.title} />
       )}
-      <Sheets song={song} />
+      <Sheets
+        song={song}
+        entry={typeof reader === "string" ? reader : undefined}
+        previousSong={
+          songs[index - 1] && `/setlists/${id}/songs/${songs[index - 1].id}`
+        }
+        nextSong={
+          songs[index + 1] && `/setlists/${id}/songs/${songs[index + 1].id}`
+        }
+      />
       <Recorder cloud={cloud} song={song.id} title={song.title} />
       <Discussion
         set={id}

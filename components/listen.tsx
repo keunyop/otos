@@ -16,7 +16,7 @@ export function Listen({ url, title }: { url: string; title: string }) {
             onClick={() => setOpen(!open)}
           >
             <Play />
-            {open ? "Close player" : "Listen here"}
+            {open ? "Close player" : "Listen"}
           </button>
         )}
         <a

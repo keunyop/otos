@@ -4,6 +4,7 @@ export type LibrarySong = {
   title: string;
   listening_url: string | null;
   pages: string[];
+  page_sizes?: Record<string, [number, number]> | null;
   likes: number;
 };
 const entry = `select s.id,s.title,s.listening_url,
@@ -22,7 +23,7 @@ export async function getLibrarySong(id: string, user?: string) {
   return (
     await rows<LibrarySong & { liked: boolean }>(
       entry +
-        `,exists(select 1 from otos.likes where song=s.id and member=$2) liked from otos.library_songs s where s.id=$1`,
+        `,(select jsonb_object_agg(p.id,jsonb_build_array(p.width,p.height)) from otos.library_pages p where p.library_id=s.id) page_sizes,exists(select 1 from otos.likes where song=s.id and member=$2) liked from otos.library_songs s where s.id=$1`,
       [id, user ?? null],
     )
   )[0];

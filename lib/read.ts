@@ -31,12 +31,13 @@ export const getSongs = (set: string, member?: string) =>
   rows<Song>(
     `select s.id,s.library_id,s.title,s.description,s.listening_url,s.owner,
  array(select p.id::text from otos.pages p where p.song=s.id order by p.position) pages,
+ (select jsonb_object_agg(p.id,jsonb_build_array(u.width,u.height)) from otos.pages p join otos.uploads u on u.id=p.id where p.song=s.id) page_sizes,
  (select count(*)::int from otos.likes where song=s.library_id) likes,
  exists(select 1 from otos.likes where song=s.library_id and member=$2) liked from otos.songs s where s.setlist=$1 order by position`,
     [set, member ?? null],
   );
 export const getNotes = (song: string) =>
   rows<Note>(
-    'select c.id,c.author,u.name,c.body from otos.comments c join otos."user" u on u.id=c.author where c.song=$1 order by c.created_at,c.id',
+    'select c.id,c.author,coalesce(u."displayName",u.name) as name,c.body from otos.comments c join otos."user" u on u.id=c.author where c.song=$1 order by c.created_at,c.id',
     [song],
   );

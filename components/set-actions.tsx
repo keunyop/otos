@@ -76,7 +76,7 @@ export function SetForm({ list }: { list?: Setlist }) {
               />
             </label>
             <label>
-              Service date
+              Date
               <input
                 type="date"
                 name="date"
@@ -114,7 +114,7 @@ export function AddSong({ set }: { set: string }) {
       onClick={() => run(() => router.push("/setlists/" + set + "/add"))}
     >
       <Plus />
-      Add song
+      Add
     </button>
   );
 }
@@ -145,7 +145,7 @@ export function Share({ url, title }: { url: string; title: string }) {
     <>
       <button className="outline" onClick={share}>
         {done ? <Check /> : <Share2 />}
-        {done ? "Link copied" : "Share setlist"}
+        {done ? "Link copied" : "Share"}
       </button>
       <button
         className="copy"
@@ -260,9 +260,9 @@ export function DeleteButton({
         >
           <p>
             {what === "setlist"
-              ? "Its songs, sheet music and comments will also be removed."
+              ? "This will remove the setlist and its practice recordings and comments. Songs will stay in the library."
               : what === "song"
-                ? "Its sheet music and comments will also be removed."
+                ? "This will remove the song, its practice recordings and its comments from this setlist. The library song will stay available."
                 : "Your selection will be permanently removed."}
           </p>
           {err && <p role="alert">{err}</p>}

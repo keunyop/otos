@@ -14,6 +14,7 @@ export type Song = {
   listening_url: string | null;
   owner: string;
   pages: string[];
+  page_sizes?: Record<string, [number, number]> | null;
   likes: number;
   liked: boolean;
 };

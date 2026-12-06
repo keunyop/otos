@@ -1,22 +1,83 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Send, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
 import { useSession, Modal } from "./session";
+import { useSheetSwipe } from "./sheet-swipe";
 import { LikeButton } from "./like-button";
 import { DeleteButton } from "./set-actions";
 import { action, message } from "./client";
 import type { Song, Note } from "@/lib/types";
-export function Sheets({ song }: { song: Pick<Song, "title" | "pages"> }) {
-  const [index, setIndex] = useState<number | null>(null),
-    [zoom, setZoom] = useState(1);
+export function Sheets({
+  song,
+  previousSong,
+  nextSong,
+  entry,
+}: {
+  song: Pick<Song, "title" | "pages" | "page_sizes">;
+  previousSong?: string;
+  nextSong?: string;
+  entry?: string;
+}) {
+  const section = useRef<HTMLElement>(null);
+  const firstPage = entry?.endsWith("-last") ? song.pages.length - 1 : 0;
+  const [index, setIndex] = useState<number | null>(
+    song.pages.length && entry?.startsWith("full-") ? firstPage : null,
+  );
+  const [zoom, setZoom] = useState(1);
+  const router = useRouter();
+  function scrollToPage(page: number) {
+    section.current
+      ?.querySelector(`figure[data-page="${page}"]`)
+      ?.scrollIntoView({ block: "start" });
+  }
+  useEffect(() => {
+    if (entry === "inline-last" || entry === "inline-first")
+      scrollToPage(firstPage);
+  }, [entry, firstPage]);
+  function turn(from: number, direction: -1 | 1) {
+    const to = from + direction;
+    if (to >= 0 && to < song.pages.length) {
+      if (index === null) scrollToPage(to);
+      else {
+        setIndex(to);
+        setZoom(1);
+      }
+      return;
+    }
+    const href = direction > 0 ? nextSong : previousSong;
+    if (href)
+      router.push(
+        href +
+          "?reader=" +
+          (index === null ? "inline" : "full") +
+          (direction > 0 ? "-first" : "-last"),
+      );
+  }
+  useSheetSwipe(section, index === null || zoom === 1, (direction, target) => {
+    const figures = Array.from(
+      section.current?.querySelectorAll("figure") ?? [],
+    );
+    const touched = target.closest("figure");
+    const visible = figures.findIndex(
+      (f) => f.getBoundingClientRect().bottom > innerHeight * 0.45,
+    );
+    const from =
+      index ??
+      (touched
+        ? figures.indexOf(touched)
+        : visible < 0
+          ? Math.max(0, figures.length - 1)
+          : visible);
+    turn(from, direction);
+  });
   return (
-    <section aria-label="Sheet music">
+    <section aria-label="Sheet music" ref={section}>
       {song.pages.length === 0 ? (
         <p className="emptySmall">No sheet music attached.</p>
       ) : (
         song.pages.map((id, i) => (
-          <figure key={id}>
+          <figure key={id} data-page={i}>
             <figcaption>
               <span>
                 Page {i + 1} of {song.pages.length}
@@ -43,6 +104,8 @@ export function Sheets({ song }: { song: Pick<Song, "title" | "pages"> }) {
               <img
                 alt={song.title + ", sheet music page " + (i + 1)}
                 src={"/api/sheet/" + id}
+                width={song.page_sizes?.[id]?.[0]}
+                height={song.page_sizes?.[id]?.[1]}
                 loading={i ? "lazy" : "eager"}
               />
             </button>
@@ -52,9 +115,12 @@ export function Sheets({ song }: { song: Pick<Song, "title" | "pages"> }) {
       {index !== null && (
         <Modal
           title={"Page " + (index + 1) + " of " + song.pages.length}
-          close={() => setIndex(null)}
+          close={() => {
+            setIndex(null);
+            requestAnimationFrame(() => scrollToPage(index));
+          }}
         >
-          <div className="viewer">
+          <div className="viewer" key={index}>
             <img
               style={{ width: zoom * 100 + "%" }}
               src={"/api/sheet/" + song.pages[index]}
@@ -64,11 +130,11 @@ export function Sheets({ song }: { song: Pick<Song, "title" | "pages"> }) {
           <div className="viewerTools">
             <button
               className="outline"
-              disabled={!index}
-              onClick={() => {
-                setIndex(index - 1);
-                setZoom(1);
-              }}
+              disabled={!index && !previousSong}
+              aria-label={
+                !index && previousSong ? "Previous song" : "Previous page"
+              }
+              onClick={() => turn(index, -1)}
             >
               Previous
             </button>
@@ -90,11 +156,13 @@ export function Sheets({ song }: { song: Pick<Song, "title" | "pages"> }) {
             </button>
             <button
               className="outline"
-              disabled={index === song.pages.length - 1}
-              onClick={() => {
-                setIndex(index + 1);
-                setZoom(1);
-              }}
+              disabled={index === song.pages.length - 1 && !nextSong}
+              aria-label={
+                index === song.pages.length - 1 && nextSong
+                  ? "Next song"
+                  : "Next page"
+              }
+              onClick={() => turn(index, 1)}
             >
               Next
             </button>
@@ -156,6 +224,7 @@ export function Discussion({
         </article>
       ))}
       <form
+        className="commentComposer"
         onSubmit={(e) => {
           e.preventDefault();
           run(() => {

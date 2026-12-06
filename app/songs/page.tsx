@@ -17,12 +17,18 @@ export default async function Library({
         ← Setlists
       </Link>
       <h1>Song library</h1>
-      <form action="/songs">
-        <label>
-          Search by song title
-          <input type="search" name="q" defaultValue={q} maxLength={160} />
-        </label>
-        <button className="primary">Search</button>
+      <form action="/songs" role="search" className="setSearch">
+        <label htmlFor="library-query">Search by song title</label>
+        <div>
+          <input
+            id="library-query"
+            type="search"
+            name="q"
+            defaultValue={q}
+            maxLength={160}
+          />
+          <button className="primary">Search</button>
+        </div>
       </form>
       <ul className="index">
         {songs.slice(0, 30).map((s) => (

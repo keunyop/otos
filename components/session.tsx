@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowUpRight, X, AudioLines, LogOut } from "lucide-react";
+import { ArrowUpRight, X, AudioLines, UserRound, LogOut } from "lucide-react";
 import { action, message } from "./client";
 import type { Member } from "@/lib/types";
 type Session = { user: Member | null; run: (fn: () => void) => void };
@@ -63,6 +63,7 @@ export function Shell({
   children: ReactNode;
 }) {
   const [login, setLogin] = useState(false),
+    [profile, setProfile] = useState(false),
     [signup, setSignup] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -100,10 +101,27 @@ export function Shell({
       setBusy(false);
     }
   }
+  async function saveName(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const displayName = new FormData(event.currentTarget).get("displayName");
+    setBusy(true);
+    setError("");
+    try {
+      await action("update-name", { displayName });
+      setProfile(false);
+      router.refresh();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function logout() {
     setBusy(true);
     try {
       await action("sign-out");
+      setProfile(false);
       router.refresh();
     } catch (e) {
       setError(message(e));
@@ -123,12 +141,15 @@ export function Shell({
           {user ? (
             <button
               className="account"
-              onClick={logout}
-              disabled={busy}
-              aria-label={"Sign out as " + user.name}
+              onClick={() => {
+                setError("");
+                setProfile(true);
+              }}
+              aria-label={"Account settings for " + user.name}
+              aria-haspopup="dialog"
             >
               <span>{user.name}</span>
-              <LogOut size={16} />
+              <UserRound size={16} />
             </button>
           ) : (
             <button className="account" onClick={() => open()}>
@@ -137,8 +158,40 @@ export function Shell({
           )}
         </div>
       </header>
-      {error && !login && <p role="alert">{error}</p>}
+      {error && !login && !profile && <p role="alert">{error}</p>}
       {children}
+      {profile && user && (
+        <Modal
+          title="Account settings"
+          close={() => {
+            if (!busy) {
+              setProfile(false);
+              setError("");
+            }
+          }}
+        >
+          <form onSubmit={saveName}>
+            <label>
+              Name
+              <input
+                autoComplete="name"
+                name="displayName"
+                maxLength={80}
+                defaultValue={user.name}
+                required
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <button className="primary wide" disabled={busy}>
+              Save name
+            </button>
+          </form>
+          <button className="textBtn wide" onClick={logout} disabled={busy}>
+            <LogOut size={16} />
+            Sign out
+          </button>
+        </Modal>
+      )}
       {login && (
         <Modal
           title={signup ? "Create an account" : "Sign in to okos"}

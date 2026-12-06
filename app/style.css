@@ -883,3 +883,39 @@ dialog:has(.viewer)[open] {
     min-height: 44px;
   }
 }
+
+dialog form,
+dialog form label {
+  min-width: 0;
+}
+dialog input[type="date"] {
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  text-align: left;
+}
+dialog input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+.commentComposer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  align-items: end;
+  gap: 8px;
+}
+.commentComposer label,
+.commentComposer textarea {
+  margin: 0;
+  min-width: 0;
+}
+.commentComposer button {
+  height: 46px;
+  padding: 0;
+}
+.songPage figure {
+  scroll-margin-top: 8px;
+}

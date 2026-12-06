@@ -247,7 +247,7 @@ export function Recorder({
             ? "Waiting for microphone…"
             : phase === "saving"
               ? "Saving recording…"
-              : "Record practice"}
+              : "Record"}
         </button>
       )}
       {error && <p role="alert">{error}</p>}
