@@ -4,7 +4,12 @@ import { useRouter } from "next/navigation";
 import { useSession } from "./session";
 import { action, message } from "./client";
 import type { Take } from "@/lib/takes";
-export type CloudTake = { id: string; created_at: string };
+export type CloudTake = {
+  id: string;
+  owner: string;
+  uploader: string;
+  created_at: string | Date;
+};
 export function UploadTake({ take, saved }: { take: Take; saved: boolean }) {
   const { run } = useSession(),
     router = useRouter(),
@@ -56,7 +61,11 @@ export function UploadTake({ take, saved }: { take: Take; saved: boolean }) {
         disabled={busy || saved}
         onClick={() => run(upload)}
       >
-        {saved ? "In your cloud" : busy ? "Uploading…" : "Upload to my cloud"}
+        {saved
+          ? "Shared with members"
+          : busy
+            ? "Uploading…"
+            : "Upload for members"}
       </button>
       {error && <small role="alert">{error}</small>}
     </>
@@ -69,36 +78,46 @@ export function CloudTakes({
   song: string;
   takes: CloudTake[];
 }) {
+  const { user } = useSession();
   const router = useRouter(),
     [error, setError] = useState("");
   if (!takes.length) return null;
   return (
     <section>
-      <h3>My cloud recordings</h3>
+      <h3>Band recordings</h3>
       <ul>
         {takes.map((t) => (
           <li key={t.id}>
-            <small>{new Date(t.created_at).toLocaleString("en-CA")}</small>
+            <strong>{t.uploader}</strong>{" "}
+            <small>
+              {new Date(t.created_at).toLocaleString("en-CA", {
+                timeZone: "America/Vancouver",
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </small>
             <audio
               controls
               preload="none"
               src={"/api/recording/" + t.id}
               aria-label="Cloud recording"
             />
-            <button
-              className="textBtn danger"
-              onClick={async () => {
-                if (!confirm("Delete this cloud recording?")) return;
-                try {
-                  await action("delete-audio", { song, id: t.id });
-                  router.refresh();
-                } catch (e) {
-                  setError(message(e));
-                }
-              }}
-            >
-              Delete cloud copy
-            </button>
+            {t.owner === user?.id && (
+              <button
+                className="textBtn danger"
+                onClick={async () => {
+                  if (!confirm("Delete this cloud recording?")) return;
+                  try {
+                    await action("delete-audio", { song, id: t.id });
+                    router.refresh();
+                  } catch (e) {
+                    setError(message(e));
+                  }
+                }}
+              >
+                Delete cloud copy
+              </button>
+            )}
           </li>
         ))}
       </ul>

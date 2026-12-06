@@ -76,7 +76,6 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
     const form = formRef.current!;
     for (const [key, value] of Object.entries({
       title: item.title,
-      description: item.description,
       listeningUrl: item.listening_url ?? "",
     })) {
       (form.elements.namedItem(key) as HTMLInputElement).value = value;

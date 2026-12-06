@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Listen } from "@/components/listen";
+import type { CloudTake } from "@/components/cloud-recordings";
 import { Recorder } from "@/components/recorder";
 import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { getSet, getSongs, getNotes } from "@/lib/read";
@@ -21,49 +22,51 @@ export default async function SongPage({
     song = songs[index];
   if (!song) notFound();
   const cloud = user
-    ? await rows<{ id: string; created_at: string }>(
-        "select id,created_at::text from otos.recordings where song=$1 and owner=$2 and verified order by created_at desc",
-        [song.id, user.id],
+    ? await rows<CloudTake>(
+        `select r.id,r.owner,r.created_at,coalesce(u."displayName",u.name) as uploader from otos.recordings r join otos."user" u on u.id=r.owner where r.song=$1 and r.verified order by r.created_at desc`,
+        [song.id],
       )
     : [];
   const manage = user?.id === song.owner || user?.id === list.owner;
   return (
-    <main className="songPage">
-      <Link className="back" href={"/setlists/" + id}>
-        <ChevronLeft />
-        {list.title}
-      </Link>
-      <nav className="songNav" aria-label="Setlist navigation">
-        {index > 0 ? (
-          <Link
-            className="icon"
-            aria-label={"Previous song: " + songs[index - 1].title}
-            href={"/setlists/" + id + "/songs/" + songs[index - 1].id}
-          >
-            <ChevronLeft />
-          </Link>
-        ) : (
-          <button disabled className="icon" aria-label="Previous song">
-            <ChevronLeft />
-          </button>
-        )}
-        <div className="kicker">
-          Song {index + 1} of {songs.length}
-        </div>
-        {index + 1 < songs.length ? (
-          <Link
-            className="icon"
-            aria-label={"Next song: " + songs[index + 1].title}
-            href={"/setlists/" + id + "/songs/" + songs[index + 1].id}
-          >
-            <ChevronRight />
-          </Link>
-        ) : (
-          <button disabled className="icon" aria-label="Next song">
-            <ChevronRight />
-          </button>
-        )}
-      </nav>
+    <main className="songPage" key={song.id}>
+      <div className="songToolbar">
+        <Link className="back" href={"/setlists/" + id}>
+          <ChevronLeft />
+          <span>{list.title}</span>
+        </Link>
+        <nav className="songNav" aria-label="Setlist navigation">
+          {index > 0 ? (
+            <Link
+              className="icon"
+              aria-label={"Previous song: " + songs[index - 1].title}
+              href={"/setlists/" + id + "/songs/" + songs[index - 1].id}
+            >
+              <ChevronLeft />
+            </Link>
+          ) : (
+            <button disabled className="icon" aria-label="Previous song">
+              <ChevronLeft />
+            </button>
+          )}
+          <div className="kicker">
+            Song {index + 1} of {songs.length}
+          </div>
+          {index + 1 < songs.length ? (
+            <Link
+              className="icon"
+              aria-label={"Next song: " + songs[index + 1].title}
+              href={"/setlists/" + id + "/songs/" + songs[index + 1].id}
+            >
+              <ChevronRight />
+            </Link>
+          ) : (
+            <button disabled className="icon" aria-label="Next song">
+              <ChevronRight />
+            </button>
+          )}
+        </nav>
+      </div>
       <div className="editTitle">
         <h1>{song.title}</h1>
         {manage && (
@@ -78,10 +81,10 @@ export default async function SongPage({
       </div>
       {song.description && <p className="description">{song.description}</p>}
       {song.listening_url && (
-        <Listen key={song.id} url={song.listening_url} title={song.title} />
+        <Listen url={song.listening_url} title={song.title} />
       )}
-      <Sheets key={song.id} song={song} />
-      <Recorder cloud={cloud} key={song.id} song={song.id} title={song.title} />
+      <Sheets song={song} />
+      <Recorder cloud={cloud} song={song.id} title={song.title} />
       <Discussion
         set={id}
         song={song}

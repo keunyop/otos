@@ -137,7 +137,7 @@ export async function verify(owner: string, id: string) {
 }
 export async function readPage(id: string) {
   const [u] = await rows<Upload>(
-    "select u.* from otos.uploads u join otos.pages p on p.id=u.id join otos.songs s on s.id=p.song and s.setlist=u.setlist where u.id=$1 and u.verified",
+    "select u.object_key,u.mime from otos.uploads u join otos.pages p on p.id=u.id where u.id=$1 and u.verified union all select object_key,mime from otos.library_pages where id=$1 limit 1",
     [uuid(id)],
   );
   need(u, 404, "This page is unavailable.");
@@ -155,7 +155,7 @@ export async function copyPage(owner: string, set: string, source: string) {
   const id = randomUUID(),
     key = "otos/sheets/" + id;
   const result = await rows<{ original: string }>(
-    `with source as (select u.* from otos.uploads u join otos.pages p on p.id=u.id where u.id=$1 and u.verified),
+    `with source as (select object_key,mime,size,checksum,width,height from otos.library_pages where id=$1),
  reserved as (insert into otos.uploads(id,setlist,owner,object_key,mime,size,checksum,width,height) select $2,$3,$4,$5,mime,size,checksum,width,height from source returning id)
  select object_key as original from source,reserved`,
     [uuid(source), id, set, owner, key],

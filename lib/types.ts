@@ -7,6 +7,7 @@ export type Setlist = {
   count: number;
 };
 export type Song = {
+  library_id: string;
   id: string;
   title: string;
   description: string;

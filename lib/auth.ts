@@ -21,6 +21,9 @@ function makeAuth() {
     baseURL: origin(),
     secret: process.env.BETTER_AUTH_SECRET,
     database: { db, type: "postgres" },
+    user: {
+      additionalFields: { displayName: { type: "string", required: false } },
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 1,
@@ -43,7 +46,12 @@ export const member = cache(async () => {
   const h = await headers();
   if (!h.get("cookie")?.includes("otos.session_token")) return null;
   const session = await auth().api.getSession({ headers: h });
-  return session ? { id: session.user.id, name: session.user.name } : null;
+  return session
+    ? {
+        id: session.user.id,
+        name: session.user.displayName || session.user.name,
+      }
+    : null;
 });
 export async function limitAuth(req: Request, name: string) {
   const ip =

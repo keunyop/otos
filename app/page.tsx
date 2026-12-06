@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight, CalendarDays, ArrowRight, Music2 } from "lucide-react";
-import { getHome } from "@/lib/read";
+import { getHome, getNextSet } from "@/lib/read";
 import { longDate, vancouverToday, type Setlist } from "@/lib/types";
 import { SetForm } from "@/components/set-actions";
 function Index({ items }: { items: Setlist[] }) {
@@ -31,12 +31,18 @@ function Mixer() {
     </div>
   );
 }
-export default async function Home() {
-  const all = await getHome(),
-    today = vancouverToday(),
-    future = all.filter((s) => s.date >= today),
-    past = all.filter((s) => s.date < today).reverse(),
-    next = future[0];
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const q = String((await searchParams).q ?? "")
+    .trim()
+    .slice(0, 160);
+  const [next, all] = await Promise.all([
+    getNextSet(vancouverToday()),
+    getHome(q),
+  ]);
   return (
     <main>
       <div className="pageTitle">
@@ -78,20 +84,34 @@ export default async function Home() {
         </div>
         <Mixer />
       </section>
-      {future.length > 1 && (
-        <section>
-          <h2 className="sectionTitle">Coming up</h2>
-          <Index items={future.slice(1)} />
-        </section>
-      )}
-      <section>
-        <h2 className="sectionTitle">Past setlists</h2>
-        {past.length ? (
-          <Index items={past} />
+      <section aria-labelledby="all-setlists">
+        <h2 className="sectionTitle" id="all-setlists">
+          All setlists
+        </h2>
+        <form role="search" action="/#all-setlists" className="setSearch">
+          <label htmlFor="set-query">Search by setlist or song title</label>
+          <div>
+            <input
+              id="set-query"
+              name="q"
+              type="search"
+              defaultValue={q}
+              maxLength={160}
+            />
+            <button className="primary">Search</button>
+          </div>
+          {q && (
+            <Link className="textBtn" href="/#all-setlists">
+              Clear search
+            </Link>
+          )}
+        </form>
+        {all.length ? (
+          <Index items={all} />
         ) : (
           <div className="archiveEmpty">
             <Music2 />
-            <p>No past setlists yet.</p>
+            <p>{q ? "No setlists match your search." : "No setlists yet."}</p>
           </div>
         )}
       </section>

@@ -54,13 +54,21 @@ export async function POST(
           400,
           "Enter a password.",
         );
+        const displayName =
+          typeof b.displayName === "string" ? b.displayName.trim() : "";
+        if (action === "sign-up")
+          need(
+            displayName.length > 0 && displayName.length <= 80,
+            400,
+            "Enter a name of up to 80 characters.",
+          );
         const email = name.toLowerCase() + "@members.otos.invalid";
         await limitAuth(req, name.toLowerCase());
         result =
           action === "sign-up"
             ? await auth().api.signUpEmail({
                 headers: req.headers,
-                body: { name, email, password: b.password },
+                body: { name, displayName, email, password: b.password },
                 asResponse: true,
               })
             : await auth().api.signInEmail({

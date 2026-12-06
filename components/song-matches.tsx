@@ -42,7 +42,8 @@ export function SongMatches({
               <button type="button" onClick={() => choose(s)}>
                 <strong>{s.title}</strong>
                 <small>
-                  {s.service} · {s.pages.length} pages
+                  {s.pages.length} {s.pages.length === 1 ? "page" : "pages"}
+                  {s.listening_url ? " · Listening link" : ""}
                 </small>
               </button>
             </li>

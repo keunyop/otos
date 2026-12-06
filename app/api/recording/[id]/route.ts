@@ -11,7 +11,7 @@ export async function GET(
     return new Response(null, {
       status: 307,
       headers: {
-        Location: await audioUrl((await params).id, user.id),
+        Location: await audioUrl((await params).id),
         "Cache-Control": "private, no-store",
       },
     });

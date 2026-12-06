@@ -10,7 +10,7 @@ Use Node.js 24 and run `npm ci`. Copy `.env.example` to `.env.local`, configure 
 
 The app uses a server-only PostgreSQL connection with access to the `otos` schema. The initial schema is in [db/001_initial.sql](db/001_initial.sql). For a new database, run the migration once as the migration owner, then grant a separate runtime login schema usage and table-level select, insert, update and delete privileges. Grant only select on `otos.migrations`. Production uses the Rubricheck transaction pooler with certificate verification. The app never needs the Supabase service-role key or access through the Data API.
 
-Better Auth uses a private synthetic identifier derived from the username for its credential adapter. Users supply only their username and password. Sessions expire after 30 days and signing out revokes the database session.
+Better Auth uses a private synthetic identifier derived from the username for its credential adapter. New members enter a name, username and password. Existing members can keep signing in with their username and password. Sessions expire after 30 days and signing out revokes the database session.
 
 ## Private sheet music
 

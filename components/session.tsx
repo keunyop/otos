@@ -145,6 +145,17 @@ export function Shell({
           close={dismiss}
         >
           <form onSubmit={submit}>
+            {signup && (
+              <label>
+                Name
+                <input
+                  name="displayName"
+                  autoComplete="name"
+                  maxLength={80}
+                  required
+                />
+              </label>
+            )}
             <label>
               Username
               <input

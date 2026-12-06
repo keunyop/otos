@@ -1,9 +1,12 @@
+import { likeLibrarySong } from "./library";
 import { listeningUrl } from "./listening";
 import { transaction, need, uuid, field } from "./db";
 import { MAX_PAGES } from "./types";
 import { prepare, verify, copyPage } from "./storage";
 export type Input = Record<string, unknown>;
 export async function mutate(action: string, b: Input, user: string) {
+  if (action === "library-like")
+    return likeLibrarySong(uuid(b.id), user, b.liked);
   const set = uuid(b.set);
   if (action === "copy-photo") return copyPage(user, set, uuid(b.id));
   if (action === "prepare-photo")
@@ -87,10 +90,10 @@ export async function mutate(action: string, b: Input, user: string) {
     }
     const id = uuid(b.song);
     const song = (
-      await c.query("select owner from otos.songs where id=$1 and setlist=$2", [
-        id,
-        set,
-      ])
+      await c.query(
+        "select owner,library_id from otos.songs where id=$1 and setlist=$2",
+        [id, set],
+      )
     ).rows[0];
     if (action === "add-song" && song) {
       need(song.owner === user, 409, "Please start a new song.");
@@ -127,7 +130,7 @@ export async function mutate(action: string, b: Input, user: string) {
       );
       if (!song)
         await c.query(
-          "insert into otos.songs(id,setlist,owner,title,description,listening_url,library_id,position) select $1,$2,$3,$4,$5,$6,coalesce((select coalesce(library_id,id) from otos.songs where id=$7),$1),coalesce(max(position),0)+1 from otos.songs where setlist=$2",
+          "insert into otos.songs(id,setlist,owner,title,description,listening_url,library_id,position) select $1,$2,$3,$4,$5,$6,coalesce($7::uuid,$1),coalesce(max(position),0)+1 from otos.songs where setlist=$2",
           [
             id,
             set,
@@ -142,6 +145,10 @@ export async function mutate(action: string, b: Input, user: string) {
         await c.query(
           "update otos.songs set title=$2,description=$3,listening_url=case when $5 then $4 else listening_url end where id=$1",
           [id, title, description, url, b.listeningUrl !== undefined],
+        );
+        await c.query(
+          "delete from otos.library_pages where library_id=$1 and not(id=any($2::uuid[]))",
+          [id, pages],
         );
         await c.query(
           "delete from otos.uploads where id in(select id from otos.pages where song=$1) and not(id=any($2::uuid[]))",
@@ -171,11 +178,11 @@ export async function mutate(action: string, b: Input, user: string) {
       if (b.liked)
         await c.query(
           "insert into otos.likes(song,member) values($1,$2) on conflict do nothing",
-          [id, user],
+          [song.library_id, user],
         );
       else
         await c.query("delete from otos.likes where song=$1 and member=$2", [
-          id,
+          song.library_id,
           user,
         ]);
     } else if (action === "comment")

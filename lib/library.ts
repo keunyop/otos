@@ -1,25 +1,50 @@
-import { rows } from "./db";
+import { need, rows } from "./db";
 export type LibrarySong = {
   id: string;
-  setlist: string;
   title: string;
-  description: string;
   listening_url: string | null;
   pages: string[];
-  service: string;
+  likes: number;
 };
-export async function searchSongs(
-  query: string,
-  offset: number,
-  limit: number,
-) {
+const entry = `select s.id,s.title,s.listening_url,
+  array(select p.id from otos.library_pages p where p.library_id=s.id order by p.position) pages,
+  (select count(*)::int from otos.likes where song=s.id) likes`;
+export function searchSongs(query: string, offset: number, limit: number) {
   return rows<LibrarySong>(
-    `select matches.*,array(select p.id from otos.pages p where p.song=matches.id order by position) pages from (
-    select distinct on (coalesce(s.library_id,s.id), s.title) s.id,s.setlist,s.title,s.description,s.listening_url,l.title as service
-    from otos.songs s join otos.setlists l on l.id=s.setlist
-    where strpos(lower(s.title),lower($1))>0
-    order by coalesce(s.library_id,s.id), s.title,(s.id=s.library_id) desc,l.service_date desc,s.id
-  ) matches order by lower(title),id limit $2 offset $3`,
+    entry +
+      ` from otos.library_songs s where strpos(lower(s.title),lower($1))>0
+    order by lower(s.title),s.id limit $2 offset $3`,
     [query, limit, offset],
   );
+}
+export async function getLibrarySong(id: string, user?: string) {
+  if (!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return null;
+  return (
+    await rows<LibrarySong & { liked: boolean }>(
+      entry +
+        `,exists(select 1 from otos.likes where song=s.id and member=$2) liked from otos.library_songs s where s.id=$1`,
+      [id, user ?? null],
+    )
+  )[0];
+}
+export async function likeLibrarySong(
+  id: string,
+  member: string,
+  liked: unknown,
+) {
+  need(typeof liked === "boolean", 400, "Choose a like state.");
+  if (liked) {
+    const result = await rows(
+      `with song as (select id from otos.library_songs where id=$1),
+      vote as (insert into otos.likes(song,member) select id,$2 from song on conflict do nothing)
+      select id from song`,
+      [id, member],
+    );
+    need(result.length, 404, "This song is unavailable.");
+  } else
+    await rows("delete from otos.likes where song=$1 and member=$2", [
+      id,
+      member,
+    ]);
+  return {};
 }

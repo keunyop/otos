@@ -27,10 +27,13 @@ export default async function Library({
       <ul className="index">
         {songs.slice(0, 30).map((s) => (
           <li key={s.id}>
-            <Link href={"/setlists/" + s.setlist + "/songs/" + s.id}>
+            <Link href={"/songs/" + s.id}>
               <div>
                 <strong>{s.title}</strong>
-                <small>{s.service}</small>
+                <small>
+                  {s.pages.length} {s.pages.length === 1 ? "page" : "pages"} ·{" "}
+                  {s.likes} {s.likes === 1 ? "like" : "likes"}
+                </small>
               </div>
             </Link>
           </li>

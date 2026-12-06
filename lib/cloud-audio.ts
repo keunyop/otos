@@ -110,10 +110,10 @@ export async function audioAction(
   );
   return {};
 }
-export async function audioUrl(id: string, owner: string) {
+export async function audioUrl(id: string) {
   const [r] = await rows<AudioRow>(
-    "select * from otos.recordings where id=$1 and owner=$2 and verified",
-    [uuid(id), owner],
+    "select * from otos.recordings where id=$1 and verified",
+    [uuid(id)],
   );
   need(r, 404, "Recording unavailable.");
   return getSignedUrl(

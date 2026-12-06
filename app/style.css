@@ -802,3 +802,84 @@ dialog:has(.viewer)[open] {
 .songMatches li + li {
   border-top: 1px solid var(--line);
 }
+
+.setSearch {
+  margin-bottom: 18px;
+}
+.setSearch > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.setSearch input {
+  margin: 0;
+  min-width: 0;
+}
+.index a > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.index a > span {
+  flex-shrink: 0;
+}
+.songToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.songToolbar .back {
+  min-width: 0;
+  margin: 0;
+}
+.songToolbar .back span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.songNav {
+  flex-shrink: 0;
+}
+.rehearsal h2 {
+  margin-bottom: 12px;
+}
+@media (max-width: 600px) {
+  .pageTitle {
+    display: grid;
+    gap: 12px;
+  }
+  .pageTitle .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .pageTitle .actions > * {
+    white-space: nowrap;
+  }
+  .songPage {
+    padding-top: 12px;
+  }
+  .songNav {
+    gap: 5px;
+  }
+  .songNav .kicker {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .songPage .editTitle {
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .songPage h1 {
+    font-size: clamp(30px, 8vw, 46px);
+    margin: 14px 0;
+  }
+  .songPage .editTitle .icon {
+    align-self: center;
+  }
+  .songPage .viewerTools > * {
+    min-height: 44px;
+  }
+}

@@ -1,12 +1,13 @@
 "use client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Send, Heart, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
+import { Send, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
 import { useSession, Modal } from "./session";
+import { LikeButton } from "./like-button";
 import { DeleteButton } from "./set-actions";
 import { action, message } from "./client";
 import type { Song, Note } from "@/lib/types";
-export function Sheets({ song }: { song: Song }) {
+export function Sheets({ song }: { song: Pick<Song, "title" | "pages"> }) {
   const [index, setIndex] = useState<number | null>(null),
     [zoom, setZoom] = useState(1);
   return (
@@ -138,15 +139,7 @@ export function Discussion({
   }
   return (
     <section className="discussion">
-      <button
-        aria-pressed={song.liked}
-        className="outline"
-        disabled={busy}
-        onClick={() => run(() => change("like", { liked: !song.liked }))}
-      >
-        <Heart fill={song.liked ? "currentColor" : "none"} />
-        {song.liked ? "Unlike" : "Like"} · {song.likes}
-      </button>
+      <LikeButton id={song.library_id} likes={song.likes} liked={song.liked} />
       <h2>
         Comments <span className="count">{notes.length}</span>
       </h2>
