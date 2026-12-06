@@ -10,6 +10,7 @@ export type Song = {
   id: string;
   title: string;
   description: string;
+  listening_url: string | null;
   owner: string;
   pages: string[];
   likes: number;

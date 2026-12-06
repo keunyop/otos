@@ -144,7 +144,11 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
       throw e;
     }
   }
-  async function save(title: string, description: string) {
+  async function save(
+    title: string,
+    description: string,
+    listeningUrl: string,
+  ) {
     if (active.current) return;
     active.current = true;
     setBusy(true);
@@ -171,6 +175,7 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
         song: songId.current,
         title,
         description,
+        listeningUrl,
         pages: ids,
       });
       router.push("/setlists/" + list.id);
@@ -190,6 +195,7 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
       save(
         String(values.get("title") ?? ""),
         String(values.get("description") ?? ""),
+        String(values.get("listeningUrl") ?? ""),
       ),
     );
   }
@@ -233,6 +239,16 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
               maxLength={4000}
               name="description"
               defaultValue={song?.description ?? ""}
+            />
+          </label>
+          <label id="listening-link">
+            Listening link <em>Optional</em>
+            <input
+              type="url"
+              name="listeningUrl"
+              placeholder="https://…"
+              maxLength={2048}
+              defaultValue={song?.listening_url ?? ""}
             />
           </label>
           <div className="label">

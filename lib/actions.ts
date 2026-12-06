@@ -1,3 +1,4 @@
+import { listeningUrl } from "./listening";
 import { transaction, need, uuid, field } from "./db";
 import { MAX_PAGES } from "./types";
 import { prepare, verify } from "./storage";
@@ -104,6 +105,9 @@ export async function mutate(action: string, b: Input, user: string) {
         );
       const title = field(b.title, 160),
         description = field(b.description ?? "", 4000, false);
+      const link = field(b.listeningUrl ?? "", 2048, false);
+      const url = listeningUrl(link);
+      need(!link || url, 400, "Enter a valid HTTPS listening link.");
       need(
         Array.isArray(b.pages) && b.pages.length <= MAX_PAGES,
         400,
@@ -122,13 +126,13 @@ export async function mutate(action: string, b: Input, user: string) {
       );
       if (!song)
         await c.query(
-          "insert into otos.songs(id,setlist,owner,title,description,position) select $1,$2,$3,$4,$5,coalesce(max(position),0)+1 from otos.songs where setlist=$2",
-          [id, set, user, title, description],
+          "insert into otos.songs(id,setlist,owner,title,description,listening_url,position) select $1,$2,$3,$4,$5,$6,coalesce(max(position),0)+1 from otos.songs where setlist=$2",
+          [id, set, user, title, description, url],
         );
       else {
         await c.query(
-          "update otos.songs set title=$2,description=$3 where id=$1",
-          [id, title, description],
+          "update otos.songs set title=$2,description=$3,listening_url=case when $5 then $4 else listening_url end where id=$1",
+          [id, title, description, url, b.listeningUrl !== undefined],
         );
         await c.query(
           "delete from otos.uploads where id in(select id from otos.pages where song=$1) and not(id=any($2::uuid[]))",

@@ -15,7 +15,7 @@ export const getSet = cache(async (id: string) => {
 });
 export const getSongs = (set: string, member?: string) =>
   rows<Song>(
-    `select s.id,s.title,s.description,s.owner,
+    `select s.id,s.title,s.description,s.listening_url,s.owner,
  array(select p.id::text from otos.pages p where p.song=s.id order by p.position) pages,
  (select count(*)::int from otos.likes where song=s.id) likes,
  exists(select 1 from otos.likes where song=s.id and member=$2) liked from otos.songs s where s.setlist=$1 order by position`,
