@@ -1,16 +1,7 @@
 "use client";
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Plus,
-  Share2,
-  Copy,
-  Check,
-  Pencil,
-  ArrowUp,
-  ArrowDown,
-  Trash2,
-} from "lucide-react";
+import { Plus, Share2, Copy, Check, Pencil, Trash2 } from "lucide-react";
 import { Modal, useSession } from "./session";
 import { action, message } from "./client";
 import { type Setlist, vancouverToday } from "@/lib/types";
@@ -114,7 +105,7 @@ export function AddSong({ set }: { set: string }) {
       onClick={() => run(() => router.push("/setlists/" + set + "/add"))}
     >
       <Plus />
-      Add
+      Add song
     </button>
   );
 }
@@ -142,8 +133,8 @@ export function Share({ url, title }: { url: string; title: string }) {
     await copyLink();
   }
   return (
-    <>
-      <button className="outline" onClick={share}>
+    <div className="actions share">
+      <button className="textBtn" onClick={share} aria-live="polite">
         {done ? <Check /> : <Share2 />}
         {done ? "Link copied" : "Share"}
       </button>
@@ -165,53 +156,6 @@ export function Share({ url, title }: { url: string; title: string }) {
           />
         </Modal>
       )}
-    </>
-  );
-}
-export function Move({
-  set,
-  song,
-  index,
-  count,
-}: {
-  set: string;
-  song: string;
-  index: number;
-  count: number;
-}) {
-  const [busy, setBusy] = useState(false),
-    [err, setErr] = useState(""),
-    router = useRouter();
-  async function move(direction: number) {
-    setBusy(true);
-    try {
-      await action("move-song", { set, song, direction });
-      router.refresh();
-    } catch (e) {
-      setErr(message(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="moves">
-      <button
-        className="icon"
-        disabled={busy || index === 0}
-        aria-label="Move song up"
-        onClick={() => move(-1)}
-      >
-        <ArrowUp />
-      </button>
-      <button
-        className="icon"
-        disabled={busy || index === count - 1}
-        aria-label="Move song down"
-        onClick={() => move(1)}
-      >
-        <ArrowDown />
-      </button>
-      {err && <small role="alert">{err}</small>}
     </div>
   );
 }

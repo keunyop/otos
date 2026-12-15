@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Play, SkipForward, X } from "lucide-react";
 import { youtubeId } from "@/lib/listening";
 type Track = { id: string; title: string; url: string };
@@ -72,10 +72,10 @@ function TrackPlayer({
 }
 export function Playlist({
   tracks,
-  count,
+  start,
 }: {
   tracks: Track[];
-  count: number;
+  start: ReactNode;
 }) {
   const [index, setIndex] = useState(-1);
   const [skipped, setSkipped] = useState<Track | null>(null);
@@ -84,21 +84,23 @@ export function Playlist({
     setIndex((i) => (i !== index ? i : i + 1 < tracks.length ? i + 1 : -1));
   return (
     <>
-      <div className="songOrderTitle">
-        <h2 className="sectionTitle">
-          Song order <span className="count">{count}</span>
-        </h2>
-        <button
-          className="icon"
-          aria-label={track ? "Close playlist" : "Play setlist"}
-          disabled={!tracks.length}
-          onClick={() => {
-            setSkipped(null);
-            setIndex(track ? -1 : 0);
-          }}
-        >
-          {track ? <X /> : <Play />}
-        </button>
+      <div className="playActions">
+        {start}
+        {tracks.length > 0 && (
+          <button
+            className="outline"
+            aria-expanded={!!track}
+            onClick={() => {
+              setSkipped(null);
+              setIndex(track ? -1 : 0);
+            }}
+          >
+            {track ? <X /> : <Play />}
+            {track
+              ? "Close playlist"
+              : `Play ${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`}
+          </button>
+        )}
       </div>
       {skipped && (
         <p role="status">
@@ -114,7 +116,7 @@ export function Playlist({
         </p>
       )}
       {track && (
-        <section aria-label="Setlist player">
+        <section aria-label="Setlist player" className="playlist">
           <div className="actions">
             <strong>
               {index + 1} / {tracks.length} · {track.title}

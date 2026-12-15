@@ -9,7 +9,7 @@ export function useSheetSwipe(
 ) {
   const onTurn = useEffectEvent(turn);
   useEffect(() => {
-    const main = ref.current?.closest("main");
+    const main = ref.current;
     if (!main || !enabled) return;
     let start: { x: number; y: number; target: Element } | null = null;
     function reset() {

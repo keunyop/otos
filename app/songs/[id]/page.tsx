@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getLibrarySong } from "@/lib/library";
 import { member } from "@/lib/auth";
@@ -16,7 +17,7 @@ export default async function LibrarySongPage({
   return (
     <main className="songPage" key={id}>
       <Link className="back" href="/songs">
-        ← Song library
+        <ChevronLeft /> Song library
       </Link>
       <h1>{song.title}</h1>
       {song.listening_url && (

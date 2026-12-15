@@ -3,12 +3,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "./session";
 import { action, message } from "./client";
-import type { Take } from "@/lib/takes";
+import { TakePlayer } from "./practice-review";
+import { saveReview, type Take } from "@/lib/takes";
 export type CloudTake = {
   id: string;
   owner: string;
   uploader: string;
-  created_at: string | Date;
+  recordedAt: string;
 };
 export function UploadTake({ take, saved }: { take: Take; saved: boolean }) {
   const { run } = useSession(),
@@ -72,9 +73,13 @@ export function UploadTake({ take, saved }: { take: Take; saved: boolean }) {
   );
 }
 export function CloudTakes({
+  title,
+  aiReady,
   song,
   takes,
 }: {
+  title: string;
+  aiReady: boolean;
   song: string;
   takes: CloudTake[];
 }) {
@@ -88,36 +93,31 @@ export function CloudTakes({
       <ul>
         {takes.map((t) => (
           <li key={t.id}>
-            <strong>{t.uploader}</strong>{" "}
-            <small>
-              {new Date(t.created_at).toLocaleString("en-CA", {
-                timeZone: "America/Vancouver",
-                dateStyle: "medium",
-                timeStyle: "short",
-              })}
-            </small>
-            <audio
-              controls
-              preload="none"
+            <strong>{t.uploader}</strong> <small>{t.recordedAt}</small>
+            <TakePlayer
+              id={t.id}
               src={"/api/recording/" + t.id}
-              aria-label="Cloud recording"
-            />
-            {t.owner === user?.id && (
-              <button
-                className="textBtn danger"
-                onClick={async () => {
-                  if (!confirm("Delete this cloud recording?")) return;
-                  try {
-                    await action("delete-audio", { song, id: t.id });
-                    router.refresh();
-                  } catch (e) {
-                    setError(message(e));
-                  }
-                }}
-              >
-                Delete cloud copy
-              </button>
-            )}
+              title={title}
+              aiReady={aiReady}
+            >
+              {t.owner === user?.id && (
+                <button
+                  className="textBtn danger"
+                  onClick={async () => {
+                    if (!confirm("Delete this cloud recording?")) return;
+                    try {
+                      await action("delete-audio", { song, id: t.id });
+                      await saveReview(t.id, t.owner, null).catch(() => {});
+                      router.refresh();
+                    } catch (e) {
+                      setError(message(e));
+                    }
+                  }}
+                >
+                  Delete cloud copy
+                </button>
+              )}
+            </TakePlayer>
           </li>
         ))}
       </ul>

@@ -3,13 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { UploadTake, CloudTakes, type CloudTake } from "./cloud-recordings";
 import { Mic, Square } from "lucide-react";
 import { takesFor, writeTake, type Take } from "@/lib/takes";
+import { TakePlayer } from "./practice-review";
+import { useSession } from "./session";
 
 function Recording({
+  aiReady,
   saved,
   take,
   title,
   remove,
 }: {
+  aiReady: boolean;
   saved: boolean;
   take: Take;
   title: string;
@@ -35,47 +39,48 @@ function Recording({
         }).format(take.time)}
       </strong>
       {src && (
-        <>
-          <audio
-            controls
-            preload="metadata"
-            src={src}
-            aria-label={"Practice recording of " + title}
-          />
-          <div className="actions">
-            <UploadTake take={take} saved={saved} />
-            <a
-              className="outline"
-              href={src}
-              download={title + "-" + take.time + "." + ext}
-            >
-              Download audio
-            </a>
-            <button
-              className="textBtn danger"
-              onClick={() => {
-                if (window.confirm("Delete this recording from this device?"))
-                  remove();
-              }}
-            >
-              Delete recording
-            </button>
-          </div>
-        </>
+        <TakePlayer
+          id={take.id}
+          title={title}
+          blob={take.audio}
+          src={src}
+          aiReady={aiReady}
+        >
+          <UploadTake take={take} saved={saved} />
+          <a
+            className="outline"
+            href={src}
+            download={title + "-" + take.time + "." + ext}
+          >
+            Download audio
+          </a>
+          <button
+            className="textBtn danger"
+            onClick={() => {
+              if (window.confirm("Delete this recording from this device?"))
+                remove();
+            }}
+          >
+            Delete recording
+          </button>
+        </TakePlayer>
       )}
     </li>
   );
 }
 
 export function Recorder({
+  aiReady,
   song,
   title,
   cloud,
 }: {
+  aiReady: boolean;
   song: string;
   title: string;
   cloud: CloudTake[];
 }) {
+  const { user, run } = useSession();
   const [takes, setTakes] = useState<Take[]>([]),
     [error, setError] = useState(""),
     [phase, setPhase] = useState<"idle" | "asking" | "recording" | "saving">(
@@ -223,8 +228,12 @@ export function Recorder({
     }
   }
   return (
-    <section className="rehearsal">
+    <section className="rehearsal" id="practice">
       <h2>Practice recordings</h2>
+      <p>
+        Record on this device, then analyze a take to check the pulse, listen
+        for changes and loop a passage. {aiReady && "AI feedback is optional."}
+      </p>
 
       {phase === "recording" ? (
         <button
@@ -257,6 +266,7 @@ export function Recorder({
           .map((t) => (
             <Recording
               key={t.id}
+              aiReady={aiReady}
               saved={cloud.some((c) => c.id === t.id)}
               take={t}
               title={title}
@@ -264,7 +274,13 @@ export function Recorder({
             />
           ))}
       </ul>
-      <CloudTakes song={song} takes={cloud} />
+      {user ? (
+        <CloudTakes song={song} title={title} takes={cloud} aiReady={aiReady} />
+      ) : (
+        <button className="textBtn" onClick={() => run()}>
+          Sign in for band recordings
+        </button>
+      )}
     </section>
   );
 }

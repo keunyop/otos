@@ -1,12 +1,13 @@
 import { Playlist } from "@/components/playlist";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, Music2, Files, Heart } from "lucide-react";
+import { CalendarDays, ChevronLeft, BookOpen } from "lucide-react";
 import type { Metadata } from "next";
 import { getSet, getSongs } from "@/lib/read";
 import { longDate } from "@/lib/types";
 import { member, origin } from "@/lib/auth";
-import { AddSong, SetForm, Share, Move } from "@/components/set-actions";
+import { SongOrder } from "@/components/song-order";
+import { SetForm, Share } from "@/components/set-actions";
 type Props = { params: Promise<{ id: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const list = await getSet((await params).id);
@@ -41,70 +42,52 @@ export default async function SetPage({ params }: Props) {
     manager = user?.id === list.owner;
   return (
     <main>
-      <Link href="/" className="back">
-        <ChevronLeft />
-        Setlists
-      </Link>
-      <div className="kicker">
-        <CalendarDays size={16} />
-        {longDate(list.date)}
-      </div>
-      <div className="editTitle">
-        <h1>{list.title}</h1>
-        {manager && <SetForm list={list} />}
-      </div>
-      <div className="actions">
-        <AddSong set={list.id} />
+      <div className="songToolbar">
+        <Link href="/" className="back">
+          <ChevronLeft /> Setlists
+        </Link>
         <Share url={origin() + "/setlists/" + list.id} title={list.title} />
       </div>
-      <section>
-        <Playlist
-          count={songs.length}
-          tracks={songs.flatMap((s) =>
-            s.listening_url
-              ? [{ id: s.id, title: s.title, url: s.listening_url }]
-              : [],
-          )}
-        />
-        {!songs.length ? (
-          <div className="archiveEmpty">
-            <Music2 />
-            <p>No songs yet. Add the first song for this service.</p>
-          </div>
-        ) : (
-          <ol className="songs">
-            {songs.map((s, i) => (
-              <li key={s.id}>
-                <div className="songRow">
-                  <span className="track">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <Link
-                    className="songLink"
-                    href={"/setlists/" + list.id + "/songs/" + s.id}
-                  >
-                    <h3>{s.title}</h3>
-                    <small>
-                      <Files size={14} />
-                      {s.pages.length} {s.pages.length === 1 ? "page" : "pages"}{" "}
-                      <Heart size={14} />
-                      {s.likes}
-                    </small>
-                  </Link>
-                  {manager && (
-                    <Move
-                      set={list.id}
-                      song={s.id}
-                      index={i}
-                      count={songs.length}
-                    />
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
+      <header className="setHeader">
+        <div className="kicker">
+          <CalendarDays size={16} />
+          {longDate(list.date)}
+        </div>
+        <div className="editTitle">
+          <h1>{list.title}</h1>
+          {manager && <SetForm list={list} />}
+        </div>
+        {songs.length > 0 && (
+          <Playlist
+            start={
+              <Link
+                className="primary"
+                href={`/setlists/${list.id}/songs/${songs[0].id}?reader=full-first`}
+              >
+                <BookOpen /> Start set
+              </Link>
+            }
+            tracks={songs.flatMap((s) =>
+              s.listening_url
+                ? [{ id: s.id, title: s.title, url: s.listening_url }]
+                : [],
+            )}
+          />
         )}
-      </section>
+      </header>
+      <SongOrder
+        set={list.id}
+        manager={manager}
+        songs={songs.map((s) => ({
+          id: s.id,
+          title: s.title,
+          cue: s.description.split("\n")[0].slice(0, 120),
+          pages: s.pages.length,
+          audio: !!s.listening_url,
+          likes: s.likes,
+          editable: manager || user?.id === s.owner,
+        }))}
+      />
     </main>
   );
 }

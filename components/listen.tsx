@@ -5,15 +5,20 @@ import { youtubeId } from "@/lib/listening";
 
 export function Listen({ url, title }: { url: string; title: string }) {
   const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
   const video = youtubeId(url);
+  const audio = /\.(mp3|m4a|ogg|wav|aac|webm)$/i.test(new URL(url).pathname);
   return (
     <section aria-label="Listen to this song" className="songListen">
       <div className="actions">
-        {video && (
+        {(video || audio) && (
           <button
             className="outline"
             aria-expanded={open}
-            onClick={() => setOpen(!open)}
+            onClick={() => {
+              setFailed(false);
+              setOpen(!open);
+            }}
           >
             <Play />
             {open ? "Close player" : "Listen"}
@@ -29,6 +34,21 @@ export function Listen({ url, title }: { url: string; title: string }) {
           <ExternalLink size={16} />
         </a>
       </div>
+      {open && audio && !video && (
+        <audio
+          controls
+          autoPlay
+          src={url}
+          aria-label={"Listen to " + title}
+          onError={() => setFailed(true)}
+        />
+      )}
+      {open && failed && (
+        <p role="status">
+          Couldn’t play this track here. Use the listening link to open it
+          separately.
+        </p>
+      )}
       {open && video && (
         <iframe
           className="youtubePlayer"

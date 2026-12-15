@@ -1,31 +1,113 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Send, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
+import {
+  Send,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Check,
+  Files,
+  RotateCw,
+} from "lucide-react";
 import { useSession, Modal } from "./session";
 import { useSheetSwipe } from "./sheet-swipe";
 import { LikeButton } from "./like-button";
 import { DeleteButton } from "./set-actions";
 import { action, message } from "./client";
 import type { Song, Note } from "@/lib/types";
+function SheetImage({
+  src,
+  alt,
+  enlarge,
+  page,
+  ...props
+}: React.ImgHTMLAttributes<HTMLImageElement> & {
+  enlarge?: () => void;
+  page?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed)
+    return (
+      <span className="sheetFailure" role="alert">
+        Couldn’t load this page.
+        <button
+          type="button"
+          className="outline"
+          onClick={() => setFailed(false)}
+        >
+          <RotateCw /> Retry
+        </button>
+      </span>
+    );
+  const image = (
+    <img
+      {...props}
+      alt={alt}
+      src={src}
+      ref={(node) => {
+        // A server-rendered image can fail before React attaches its error handler.
+        if (node?.complete && node.src && !node.naturalWidth) setFailed(true);
+      }}
+      onError={() => setFailed(true)}
+    />
+  );
+  return enlarge ? (
+    <button
+      className="sheetButton"
+      aria-label={"Enlarge page " + page}
+      onClick={enlarge}
+    >
+      {image}
+    </button>
+  ) : (
+    image
+  );
+}
+
 export function Sheets({
   song,
-  previousSong,
-  nextSong,
+  order = [],
+  position = 0,
   entry,
 }: {
-  song: Pick<Song, "title" | "pages" | "page_sizes">;
-  previousSong?: string;
-  nextSong?: string;
+  song: Pick<Song, "title" | "pages" | "page_sizes"> & { description?: string };
+  order?: { title: string; href: string }[];
+  position?: number;
   entry?: string;
 }) {
   const section = useRef<HTMLElement>(null);
-  const firstPage = entry?.endsWith("-last") ? song.pages.length - 1 : 0;
+  const previousSong = order[position - 1],
+    nextSong = order[position + 1];
+  const count = song.pages.length;
+  const firstPage = entry?.endsWith("-last") ? Math.max(0, count - 1) : 0;
   const [index, setIndex] = useState<number | null>(
-    song.pages.length && entry?.startsWith("full-") ? firstPage : null,
+    entry === "full-first" || entry === "full-last" ? firstPage : null,
   );
   const [zoom, setZoom] = useState(1);
+  const size = index === null ? null : song.page_sizes?.[song.pages[index]];
   const router = useRouter();
+  const [changing, navigate] = useTransition();
+  function switchSong(href: string, first = true) {
+    const mode = index === null ? "inline" : "full";
+    const url = href + "?reader=" + mode + (first ? "-first" : "-last");
+    navigate(() => {
+      if (index === null) router.push(url);
+      else router.replace(url);
+    });
+  }
+  function close() {
+    setIndex(null);
+    if (entry?.startsWith("full-")) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("reader");
+      window.history.replaceState(null, "", url);
+    }
+    if (index !== null) requestAnimationFrame(() => scrollToPage(index));
+  }
   function scrollToPage(page: number) {
     section.current
       ?.querySelector(`figure[data-page="${page}"]`)
@@ -36,6 +118,7 @@ export function Sheets({
       scrollToPage(firstPage);
   }, [entry, firstPage]);
   function turn(from: number, direction: -1 | 1) {
+    if (changing) return;
     const to = from + direction;
     if (to >= 0 && to < song.pages.length) {
       if (index === null) scrollToPage(to);
@@ -45,14 +128,8 @@ export function Sheets({
       }
       return;
     }
-    const href = direction > 0 ? nextSong : previousSong;
-    if (href)
-      router.push(
-        href +
-          "?reader=" +
-          (index === null ? "inline" : "full") +
-          (direction > 0 ? "-first" : "-last"),
-      );
+    const dest = direction > 0 ? nextSong : previousSong;
+    if (dest) switchSong(dest.href, direction > 0);
   }
   useSheetSwipe(section, index === null || zoom === 1, (direction, target) => {
     const figures = Array.from(
@@ -72,9 +149,11 @@ export function Sheets({
     turn(from, direction);
   });
   return (
-    <section aria-label="Sheet music" ref={section}>
+    <section aria-label="Sheet music" id="sheets" ref={section}>
       {song.pages.length === 0 ? (
-        <p className="emptySmall">No sheet music attached.</p>
+        <div className="emptySmall">
+          <Files size={18} /> No sheet music attached.
+        </div>
       ) : (
         song.pages.map((id, i) => (
           <figure key={id} data-page={i}>
@@ -93,79 +172,147 @@ export function Sheets({
                 Enlarge
               </button>
             </figcaption>
-            <button
-              className="sheetButton"
-              aria-label={"Enlarge page " + (i + 1)}
-              onClick={() => {
+            <SheetImage
+              page={i + 1}
+              enlarge={() => {
                 setIndex(i);
                 setZoom(1);
               }}
-            >
-              <img
-                alt={song.title + ", sheet music page " + (i + 1)}
-                src={"/api/sheet/" + id}
-                width={song.page_sizes?.[id]?.[0]}
-                height={song.page_sizes?.[id]?.[1]}
-                loading={i ? "lazy" : "eager"}
-              />
-            </button>
+              alt={song.title + ", sheet music page " + (i + 1)}
+              src={"/api/sheet/" + id}
+              width={song.page_sizes?.[id]?.[0]}
+              height={song.page_sizes?.[id]?.[1]}
+              loading={i ? "lazy" : "eager"}
+            />
           </figure>
         ))
       )}
       {index !== null && (
         <Modal
-          title={"Page " + (index + 1) + " of " + song.pages.length}
-          close={() => {
-            setIndex(null);
-            requestAnimationFrame(() => scrollToPage(index));
+          title={
+            song.title + (count ? ", Page " + (index + 1) + " of " + count : "")
+          }
+          heading={
+            <div className="readerHeading">
+              <div aria-live="polite">
+                <small>
+                  {order.length > 0 &&
+                    `Song ${position + 1} of ${order.length} · `}
+                  {count ? `Page ${index + 1} of ${count}` : "No sheets"}
+                </small>
+                <strong>{song.title}</strong>
+              </div>
+              {order.length > 1 && (
+                <>
+                  <ChevronDown />
+                  <select
+                    aria-label="Jump to song"
+                    value={position}
+                    disabled={changing}
+                    onChange={(e) =>
+                      switchSong(order[Number(e.target.value)].href)
+                    }
+                  >
+                    {order.map((s, i) => (
+                      <option key={s.href} value={i}>
+                        {i + 1}. {s.title}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
+          }
+          close={close}
+          onKeyDown={(e) => {
+            if (
+              e.target instanceof HTMLSelectElement ||
+              e.altKey ||
+              e.ctrlKey ||
+              e.metaKey ||
+              zoom > 1
+            )
+              return;
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              turn(index, e.key === "ArrowLeft" ? -1 : 1);
+            }
           }}
         >
-          <div className="viewer" key={index}>
-            <img
-              style={{ width: zoom * 100 + "%" }}
-              src={"/api/sheet/" + song.pages[index]}
-              alt={song.title + ", page " + (index + 1)}
-            />
+          {count > 0 && song.description && (
+            <details className="readerNotes">
+              <summary>Band notes</summary>
+              <p>{song.description}</p>
+            </details>
+          )}
+          <div className="viewer" key={index} aria-busy={changing} tabIndex={0}>
+            {count ? (
+              <SheetImage
+                style={{
+                  width: zoom * 100 + "%",
+                  maxWidth: size
+                    ? (size[0] / size[1]) * zoom * 100 + "cqh"
+                    : undefined,
+                }}
+                src={"/api/sheet/" + song.pages[index]}
+                alt={song.title + ", page " + (index + 1)}
+              />
+            ) : (
+              <div className="noSheet">
+                <h2>{song.title}</h2>
+                <p>{song.description || "No sheet music attached."}</p>
+              </div>
+            )}
           </div>
           <div className="viewerTools">
             <button
-              className="outline"
-              disabled={!index && !previousSong}
+              className="icon"
+              disabled={changing || (!index && !previousSong)}
               aria-label={
                 !index && previousSong ? "Previous song" : "Previous page"
               }
               onClick={() => turn(index, -1)}
             >
-              Previous
+              <ChevronLeft />
             </button>
-            <button
-              className="icon"
-              aria-label="Zoom out"
-              disabled={zoom === 1}
-              onClick={() => setZoom(zoom - 0.5)}
-            >
-              <ZoomOut />
-            </button>
-            <button
-              className="icon"
-              aria-label="Zoom in"
-              disabled={zoom === 3}
-              onClick={() => setZoom(zoom + 0.5)}
-            >
-              <ZoomIn />
-            </button>
-            <button
-              className="outline"
-              disabled={index === song.pages.length - 1 && !nextSong}
-              aria-label={
-                index === song.pages.length - 1 && nextSong
-                  ? "Next song"
-                  : "Next page"
-              }
-              onClick={() => turn(index, 1)}
-            >
-              Next
-            </button>
+            {!!count && (
+              <>
+                <button
+                  className="icon"
+                  aria-label="Zoom out"
+                  disabled={zoom === 1}
+                  onClick={() => setZoom(zoom - 0.5)}
+                >
+                  <ZoomOut />
+                </button>
+                <button
+                  className="icon"
+                  aria-label="Zoom in"
+                  disabled={zoom === 3}
+                  onClick={() => setZoom(zoom + 0.5)}
+                >
+                  <ZoomIn />
+                </button>
+              </>
+            )}
+            {index + 1 < count || nextSong ? (
+              <button
+                className="readerNext"
+                disabled={changing}
+                onClick={() => turn(index, 1)}
+              >
+                <span>
+                  {index + 1 < count ? "Next page" : "Next song"}
+                  {index + 1 >= count && <strong>{nextSong?.title}</strong>}
+                </span>
+                <ChevronRight />
+              </button>
+            ) : (
+              <button className="readerNext" onClick={close}>
+                <Check />
+                Finish
+              </button>
+            )}
           </div>
         </Modal>
       )}
@@ -206,7 +353,7 @@ export function Discussion({
     }
   }
   return (
-    <section className="discussion">
+    <section className="discussion" id="comments">
       <LikeButton id={song.library_id} likes={song.likes} liked={song.liked} />
       <h2>
         Comments <span className="count">{notes.length}</span>

@@ -4,6 +4,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { Bucket, s3 } from "./storage";
 import { need, rows, uuid } from "./db";
+import { maxTakeBytes } from "./practice";
 type AudioRow = {
   id: string;
   object_key: string;
@@ -110,12 +111,42 @@ export async function audioAction(
   );
   return {};
 }
-export async function audioUrl(id: string) {
+async function verifiedAudio(id: string) {
   const [r] = await rows<AudioRow>(
     "select * from otos.recordings where id=$1 and verified",
     [uuid(id)],
   );
   need(r, 404, "Recording unavailable.");
+  return r;
+}
+
+// Browser decoding needs same-origin bytes. Keep normal playback on signed URLs.
+export async function reviewAudio(id: string, signal: AbortSignal) {
+  const r = await verifiedAudio(id);
+  need(
+    r.size <= maxTakeBytes,
+    413,
+    "This take is over 20 MB. Record a shorter passage to review it here.",
+  );
+  const object = await s3.send(
+    new GetObjectCommand({ Bucket, Key: r.object_key }),
+    { abortSignal: signal },
+  );
+  need(
+    object.Body && object.ContentLength === r.size,
+    502,
+    "Recording unavailable.",
+  );
+  return new Response(object.Body.transformToWebStream(), {
+    headers: {
+      "Content-Type": r.mime,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+export async function audioUrl(id: string) {
+  const r = await verifiedAudio(id);
   return getSignedUrl(
     s3,
     new GetObjectCommand({

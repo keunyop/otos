@@ -1,13 +1,15 @@
-import { audioUrl } from "@/lib/cloud-audio";
+import { audioUrl, reviewAudio } from "@/lib/cloud-audio";
 import { member } from "@/lib/auth";
 import { Problem } from "@/lib/db";
 export async function GET(
-  _: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const user = await member();
   if (!user) return new Response("Sign in to listen.", { status: 401 });
   try {
+    if (new URL(req.url).searchParams.get("review") === "1")
+      return await reviewAudio((await params).id, req.signal);
     return new Response(null, {
       status: 307,
       headers: {
@@ -16,8 +18,11 @@ export async function GET(
       },
     });
   } catch (e) {
-    return new Response("Recording unavailable.", {
-      status: e instanceof Problem ? e.status : 503,
-    });
+    return new Response(
+      e instanceof Problem ? e.message : "Recording unavailable.",
+      {
+        status: e instanceof Problem ? e.status : 503,
+      },
+    );
   }
 }

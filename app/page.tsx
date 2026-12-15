@@ -1,64 +1,117 @@
 import Link from "next/link";
-import { ArrowUpRight, CalendarDays, ArrowRight, Music2 } from "lucide-react";
+import {
+  ArrowRight,
+  AudioLines,
+  CalendarDays,
+  ChevronRight,
+  ListMusic,
+  Music2,
+} from "lucide-react";
 import { getHome, getNextSet } from "@/lib/read";
+import { member } from "@/lib/auth";
 import { longDate, vancouverToday, type Setlist } from "@/lib/types";
 import { SetForm } from "@/components/set-actions";
+import { SearchForm } from "@/components/search";
+
+function SetCount({ count }: { count: number }) {
+  return (
+    <>
+      {count} {count === 1 ? "song" : "songs"}
+    </>
+  );
+}
+
 function Index({ items }: { items: Setlist[] }) {
   return (
     <ul className="index">
-      {items.map((s) => (
-        <li key={s.id}>
-          <Link href={"/setlists/" + s.id}>
-            <div>
-              <small>{longDate(s.date)}</small>
-              <strong>{s.title}</strong>
-            </div>
-            <span>
-              {s.count} {s.count === 1 ? "song" : "songs"} <ArrowRight />
-            </span>
-          </Link>
-        </li>
-      ))}
+      {items.map((s) => {
+        const date = new Date(s.date + "T12:00:00Z");
+        const month = date.toLocaleString("en-CA", {
+          month: "short",
+          timeZone: "UTC",
+        });
+        const weekday = date.toLocaleString("en-CA", {
+          weekday: "long",
+          timeZone: "UTC",
+        });
+        return (
+          <li key={s.id}>
+            <Link href={"/setlists/" + s.id}>
+              <time dateTime={s.date} aria-label={longDate(s.date)}>
+                {month}
+                <b>{date.getUTCDate()}</b>
+              </time>
+              <div>
+                <strong>{s.title}</strong>
+                <small>
+                  {weekday} · {date.getUTCFullYear()}
+                </small>
+              </div>
+              <span>
+                <SetCount count={s.count} />
+                <ChevronRight />
+              </span>
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }
-function Mixer() {
+
+function Vinyl() {
   return (
-    <div className="mixer" aria-hidden="true">
-      {[40, 68, 28, 76, 50, 32, 65].map((p, i) => (
-        <i key={i} style={{ "--pos": p + "%" } as React.CSSProperties} />
-      ))}
+    <div className="vinyl" aria-hidden="true">
+      <div>
+        <AudioLines />
+        <i />
+        okos
+      </div>
     </div>
   );
 }
+
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; view?: string }>;
 }) {
-  const q = String((await searchParams).q ?? "")
+  const params = await searchParams;
+  const q = String(params.q ?? "")
     .trim()
     .slice(0, 160);
-  const [next, all] = await Promise.all([
-    getNextSet(vancouverToday()),
+  const today = vancouverToday();
+  const [next, all, user] = await Promise.all([
+    getNextSet(today),
     getHome(q),
+    member(),
   ]);
+  const views = [
+    { id: "all", title: "All setlists" },
+    { id: "upcoming", title: "Upcoming" },
+    { id: "past", title: "Past" },
+    ...(user ? [{ id: "mine", title: "Mine" }] : []),
+  ];
+  const view = views.find((v) => v.id === params.view) ?? views[0];
+  const items =
+    view.id === "mine"
+      ? all.filter((s) => s.owner === user?.id)
+      : view.id === "past"
+        ? all.filter((s) => s.date < today)
+        : view.id === "upcoming"
+          ? all.filter((s) => s.date >= today).reverse()
+          : all;
   return (
-    <main>
+    <main className="home">
       <div className="pageTitle">
         <h1>Setlists</h1>
-        <div className="actions">
-          <Link className="outline" href="/songs">
-            Song library
-          </Link>
-          <SetForm />
-        </div>
+        <SetForm />
       </div>
-      <section className="featured">
+      <section className="featured" aria-label="Next up">
         <div className="featuredText">
           <div className="kicker">
-            <CalendarDays size={17} />
-            Next up
+            <CalendarDays size={16} />
+            {next?.date === today ? "Today" : "Next up"}
           </div>
           {next ? (
             <>
@@ -66,52 +119,62 @@ export default async function Home({
                 <Link href={"/setlists/" + next.id}>{next.title}</Link>
               </h2>
               <p>
-                {longDate(next.date)} · {next.count}{" "}
-                {next.count === 1 ? "song" : "songs"}
+                <time dateTime={next.date}>{longDate(next.date)}</time>
+                <span>
+                  <ListMusic size={17} />
+                  <SetCount count={next.count} />
+                </span>
               </p>
               <Link className="darkButton" href={"/setlists/" + next.id}>
-                Open setlist <ArrowUpRight />
+                Open setlist <ArrowRight />
               </Link>
             </>
           ) : (
             <>
               <h2>No upcoming setlists</h2>
-              <p>
-                Your next service will appear here once a setlist is created.
-              </p>
+              <p>Choose New setlist to plan your next service.</p>
             </>
           )}
         </div>
-        <Mixer />
+        <Vinyl />
       </section>
-      <section aria-labelledby="all-setlists">
-        <h2 className="sectionTitle" id="all-setlists">
-          All setlists
-        </h2>
-        <form role="search" action="/#all-setlists" className="setSearch">
-          <label htmlFor="set-query">Search by setlist or song title</label>
-          <div>
-            <input
-              id="set-query"
-              name="q"
-              type="search"
-              defaultValue={q}
-              maxLength={160}
-            />
-            <button className="primary">Search</button>
-          </div>
-          {q && (
-            <Link className="textBtn" href="/#all-setlists">
-              Clear search
-            </Link>
-          )}
-        </form>
-        {all.length ? (
-          <Index items={all} />
+      <section id="all-setlists" aria-label="Browse setlists">
+        <h2 className="sr">{view.title}</h2>
+        <div className="browse">
+          <nav aria-label="Filter setlists">
+            {views.map((v) => (
+              <Link
+                key={v.id}
+                scroll={false}
+                aria-current={v === view ? "page" : undefined}
+                href={{
+                  pathname: "/",
+                  query: {
+                    ...(q ? { q } : {}),
+                    ...(v.id !== "all" ? { view: v.id } : {}),
+                  },
+                }}
+              >
+                {v.title}
+              </Link>
+            ))}
+          </nav>
+          <SearchForm query={q} view={view.id} />
+        </div>
+        {items.length ? (
+          <Index items={items} />
         ) : (
           <div className="archiveEmpty">
             <Music2 />
-            <p>{q ? "No setlists match your search." : "No setlists yet."}</p>
+            <p>
+              {q
+                ? "No setlists match your search."
+                : view.id === "mine"
+                  ? "Setlists you create will appear here."
+                  : view.id === "all"
+                    ? "No setlists yet."
+                    : "No " + view.id + " setlists."}
+            </p>
           </div>
         )}
       </section>

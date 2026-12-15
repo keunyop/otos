@@ -1,0 +1,295 @@
+dialog.dialog {
+  width: min(600px, calc(100% - 22px));
+  padding: 0 24px 24px;
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+  scroll-padding-top: 80px;
+  border-radius: 18px;
+}
+.dialog :global(.modalHead) {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 14px 0;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.dialog :global(.modalHead) h2 {
+  font-size: 23px;
+}
+.dialog :global(.modalHead) button {
+  background: transparent;
+}
+.track,
+.meter,
+.selection,
+.options,
+.range,
+.coach h3,
+.stop,
+.cue {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.track,
+.meter,
+.range {
+  justify-content: space-between;
+}
+.track {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  margin: 18px 0 12px;
+}
+.track span,
+.range small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.wave {
+  border-radius: 12px;
+  background: var(--ink);
+  height: 80px;
+  display: flex;
+  align-items: center;
+  padding: 12px 14px;
+  gap: 2px;
+}
+.wave i {
+  flex: 1;
+  min-width: 0;
+  background: #719184;
+  border-radius: 4px;
+}
+.wave i[data-active="true"] {
+  background: var(--gold);
+}
+.dialog audio {
+  display: block;
+  width: 100%;
+  margin: 8px 0 12px;
+}
+.dialog .meter {
+  gap: 0;
+  align-items: stretch;
+  margin-top: 16px;
+}
+.meter > div {
+  flex: 1;
+  padding-right: 10px;
+}
+.meter > div + div {
+  flex: 1.4;
+  border-left: 1px solid var(--line);
+  padding: 0 0 0 16px;
+}
+.meter strong {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+.dialog small {
+  display: block;
+  line-height: 1.45;
+}
+.stop,
+.cue {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--green);
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  min-height: 44px;
+  font-variant-numeric: tabular-nums;
+}
+.stop {
+  width: 100%;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--lime);
+  position: sticky;
+  top: 72px;
+  z-index: 1;
+}
+.cue:hover {
+  text-decoration: underline;
+}
+.dialog .tip,
+.dialog [role="status"] {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.dialog [role="alert"] {
+  color: #912e20;
+}
+.selection,
+.options {
+  align-items: end;
+  margin: 12px 0;
+}
+.selection label,
+.options label,
+.range {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  margin: 0;
+}
+.options label:first-child {
+  flex: 1.4;
+}
+.dialog select {
+  width: 100%;
+  background: white;
+  color: var(--ink);
+  border: 1px solid #a9baae;
+  font-weight: 500;
+  font-size: 16px;
+  display: block;
+  margin-top: 6px;
+  border-radius: 9px;
+  padding: 8px;
+  min-height: 44px;
+}
+.range {
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.range input {
+  margin: 0;
+  height: 36px;
+  padding: 0;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+.coach {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.coach h3 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.coach svg {
+  flex: none;
+}
+.coach h3 svg {
+  color: var(--green);
+}
+.coach > div[tabindex] {
+  scroll-margin-top: 36px;
+}
+.coach > div:focus:not(:focus-visible) {
+  outline: none;
+}
+.coach :global(.actions) {
+  margin-top: 12px;
+}
+.coach button[disabled] {
+  opacity: 0.7;
+}
+.report h4 {
+  margin: 18px 0 6px;
+}
+.dialog .report p:not(.tip) {
+  color: var(--ink);
+  margin: 6px 0;
+  line-height: 1.5;
+  font-size: 15px;
+}
+.moment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 12px 0;
+}
+.moment + .moment {
+  border-top: 1px solid var(--line);
+}
+.moment strong {
+  font-size: 15px;
+  color: var(--green);
+  font-weight: 650;
+  line-height: 1.5;
+}
+.plan {
+  padding: 16px 16px 4px;
+  margin: 10px 0 12px;
+  background: var(--lime);
+  border-radius: 12px;
+}
+.plan h4:first-child {
+  margin-top: 0;
+}
+.plan button {
+  padding-left: 0;
+}
+@media (max-width: 480px) {
+  .stop {
+    top: 60px;
+  }
+  dialog.dialog {
+    padding-inline: 16px;
+  }
+  .dialog :global(.modalHead) {
+    padding: 8px 0;
+  }
+  .dialog :global(.modalHead) h2 {
+    font-size: 21px;
+  }
+  .wave {
+    height: 64px;
+    gap: 1px;
+  }
+  .meter > div + div {
+    padding-left: 10px;
+  }
+  .meter strong {
+    font-size: 16px;
+  }
+  .selection button {
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: 14px;
+  }
+  .options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 105px;
+  }
+  .dialog select {
+    padding: 6px;
+  }
+}
+@media (max-width: 360px) {
+  .options {
+    grid-template-columns: 1fr;
+  }
+  .selection button svg {
+    display: none;
+  }
+  .meter small {
+    min-height: 38px;
+  }
+  .cue {
+    font-size: 14px;
+  }
+  .meter strong {
+    font-size: 15px;
+  }
+  .moment {
+    display: block;
+    padding-top: 4px;
+  }
+}

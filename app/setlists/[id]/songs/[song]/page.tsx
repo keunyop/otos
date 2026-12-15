@@ -3,9 +3,17 @@ import Link from "next/link";
 import { Listen } from "@/components/listen";
 import type { CloudTake } from "@/components/cloud-recordings";
 import { Recorder } from "@/components/recorder";
-import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  MessageCircle,
+  Mic,
+  Pencil,
+  BookOpen,
+} from "lucide-react";
 import { getSet, getSongs, getNotes } from "@/lib/read";
 import { member } from "@/lib/auth";
+import { isPracticeAiEnabled } from "@/lib/practice-config";
 import { Discussion, Sheets } from "@/components/song-tools";
 import { rows } from "@/lib/db";
 export default async function SongPage({
@@ -24,12 +32,13 @@ export default async function SongPage({
     song = songs[index];
   if (!song) notFound();
   const cloud = user
-    ? await rows<CloudTake>(
+    ? await rows<Omit<CloudTake, "recordedAt"> & { created_at: Date }>(
         `select r.id,r.owner,r.created_at,coalesce(u."displayName",u.name) as uploader from otos.recordings r join otos."user" u on u.id=r.owner where r.song=$1 and r.verified order by r.created_at desc`,
         [song.id],
       )
     : [];
   const { reader } = await searchParams;
+  const notes = await getNotes(song.id);
   const manage = user?.id === song.owner || user?.id === list.owner;
   return (
     <main className="songPage" key={song.id}>
@@ -83,26 +92,70 @@ export default async function SongPage({
         )}
       </div>
       {song.description && <p className="description">{song.description}</p>}
+      <nav className="practiceLinks" aria-label="On this song">
+        {song.pages.length ? (
+          <a href="#sheets">
+            <BookOpen />
+            Sheets
+          </a>
+        ) : (
+          manage && (
+            <Link href={`/setlists/${id}/songs/${key}/edit#sheet-music`}>
+              <BookOpen />
+              Add sheets
+            </Link>
+          )
+        )}
+        <a href="#practice">
+          <Mic />
+          Practice
+        </a>
+        <a href="#comments">
+          <MessageCircle />
+          Comments ({notes.length})
+        </a>
+      </nav>
       {song.listening_url && (
         <Listen url={song.listening_url} title={song.title} />
       )}
       <Sheets
         song={song}
         entry={typeof reader === "string" ? reader : undefined}
-        previousSong={
-          songs[index - 1] && `/setlists/${id}/songs/${songs[index - 1].id}`
-        }
-        nextSong={
-          songs[index + 1] && `/setlists/${id}/songs/${songs[index + 1].id}`
-        }
+        position={index}
+        order={songs.map((s) => ({
+          title: s.title,
+          href: `/setlists/${id}/songs/${s.id}`,
+        }))}
       />
-      <Recorder cloud={cloud} song={song.id} title={song.title} />
-      <Discussion
-        set={id}
-        song={song}
-        notes={await getNotes(song.id)}
-        owner={list.owner}
+      <Recorder
+        cloud={cloud.map(({ created_at, ...take }) => ({
+          ...take,
+          recordedAt: created_at.toLocaleString("en-CA", {
+            timeZone: "America/Vancouver",
+            dateStyle: "medium",
+            timeStyle: "short",
+          }),
+        }))}
+        song={song.id}
+        title={song.title}
+        aiReady={isPracticeAiEnabled()}
       />
+      <Discussion set={id} song={song} notes={notes} owner={list.owner} />
+      <nav className="songFooter" aria-label="Continue through setlist">
+        <Link className="back" href={"/setlists/" + id}>
+          <ChevronLeft />
+          Setlist
+        </Link>
+        {songs[index + 1] && (
+          <Link href={`/setlists/${id}/songs/${songs[index + 1].id}`}>
+            <span>
+              <small>Next song</small>
+              {songs[index + 1].title}
+            </span>
+            <ChevronRight />
+          </Link>
+        )}
+      </nav>
     </main>
   );
 }

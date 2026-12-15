@@ -2,49 +2,69 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
   type FormEvent,
 } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowUpRight, X, AudioLines, UserRound, LogOut } from "lucide-react";
+import {
+  ArrowUpRight,
+  X,
+  AudioLines,
+  UserRound,
+  LogOut,
+  Library,
+  ListMusic,
+} from "lucide-react";
 import { action, message } from "./client";
 import type { Member } from "@/lib/types";
-type Session = { user: Member | null; run: (fn: () => void) => void };
+type Session = { user: Member | null; run: (fn?: () => void) => void };
 const Context = createContext<Session>({ user: null, run: () => {} });
 export const useSession = () => useContext(Context);
 export function Modal({
   title,
+  className,
+  heading,
+  onKeyDown,
   close,
   children,
 }: {
   title: string;
+  className?: string;
+  heading?: ReactNode;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>;
   close: () => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current;
     d?.showModal();
+    d?.querySelector<HTMLElement>("[data-initial-focus]")?.focus({
+      preventScroll: true,
+    });
     return () => d?.close();
   }, []);
   return (
     <dialog
       ref={ref}
+      className={className}
       aria-label={title}
+      onKeyDown={onKeyDown}
       onCancel={(e) => {
         e.preventDefault();
         close();
       }}
     >
       <div className="modalHead">
-        <h2>{title}</h2>
+        {heading ?? <h2>{title}</h2>}
         <button
           type="button"
           className="icon"
+          data-initial-focus={heading ? "" : undefined}
           aria-label="Close dialog"
           onClick={close}
         >
@@ -69,6 +89,7 @@ export function Shell({
     [error, setError] = useState("");
   const pending = useRef<(() => void) | null>(null),
     router = useRouter();
+  const library = usePathname().startsWith("/songs");
   function dismiss() {
     if (!busy) {
       setLogin(false);
@@ -130,7 +151,7 @@ export function Shell({
     }
   }
   return (
-    <Context.Provider value={{ user, run: (fn) => (user ? fn() : open(fn)) }}>
+    <Context.Provider value={{ user, run: (fn) => (user ? fn?.() : open(fn)) }}>
       <header className="mast" data-member={user ? "true" : undefined}>
         <div className="mastInner">
           <Link href="/" className="brand" aria-label="okos home">
@@ -138,6 +159,21 @@ export function Shell({
             okos
           </Link>
           <span className="brandline">One King! One Sound~</span>
+          <nav aria-label="Main">
+            <Link href="/" aria-current={!library ? "location" : undefined}>
+              <ListMusic size={18} /> Setlists
+            </Link>
+            <Link
+              href="/songs"
+              aria-label="Song library"
+              aria-current={library ? "location" : undefined}
+            >
+              <Library size={18} />{" "}
+              <span>
+                <span>Song </span>library
+              </span>
+            </Link>
+          </nav>
           {user ? (
             <button
               className="account"
@@ -148,8 +184,8 @@ export function Shell({
               aria-label={"Account settings for " + user.name}
               aria-haspopup="dialog"
             >
-              <span>{user.name}</span>
               <UserRound size={16} />
+              <span>{user.name}</span>
             </button>
           ) : (
             <button className="account" onClick={() => open()}>
@@ -219,8 +255,14 @@ export function Shell({
                 maxLength={28}
                 autoCapitalize="none"
                 spellCheck={false}
+                aria-describedby={signup ? "username-help" : undefined}
               />
             </label>
+            {signup && (
+              <small id="username-help">
+                Use 3–28 letters, numbers or underscores.
+              </small>
+            )}
             <label>
               Password
               <input

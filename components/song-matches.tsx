@@ -9,11 +9,13 @@ export function SongMatches({
   choose: (s: LibrarySong) => void;
 }) {
   const [matches, setMatches] = useState<LibrarySong[]>([]),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(false);
   useEffect(() => {
     const ctl = new AbortController();
     setMatches([]);
     setError("");
+    setLoading(!!query.trim());
     const timer = setTimeout(async () => {
       if (!query.trim()) return;
       try {
@@ -25,6 +27,8 @@ export function SongMatches({
         if (!ctl.signal.aborted) setMatches(items);
       } catch {
         if (!ctl.signal.aborted) setError("Could not search the song library.");
+      } finally {
+        if (!ctl.signal.aborted) setLoading(false);
       }
     }, 180);
     return () => {
@@ -32,9 +36,19 @@ export function SongMatches({
       ctl.abort();
     };
   }, [query]);
+  if (!query.trim()) return null;
   return (
     <>
       {error && <small role="alert">{error}</small>}
+      {!error && (
+        <small className="matchStatus" role="status">
+          {loading
+            ? "Searching…"
+            : matches.length
+              ? "From the song library"
+              : "No match. Save to create a new song."}
+        </small>
+      )}
       {matches.length > 0 && (
         <ul className="songMatches" aria-label="Matching songs">
           {matches.map((s) => (
