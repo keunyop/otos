@@ -5,15 +5,20 @@ import { CalendarDays, ChevronLeft, BookOpen } from "lucide-react";
 import type { Metadata } from "next";
 import { getSet, getSongs } from "@/lib/read";
 import { longDate } from "@/lib/types";
-import { member, origin } from "@/lib/auth";
+import { member } from "@/lib/auth";
 import { SongOrder } from "@/components/song-order";
 import { SetForm, Share } from "@/components/set-actions";
 type Props = { params: Promise<{ id: string }> };
+// Public sharing follows the branded domain, independently of the auth origin.
+const shareOrigin = "https://okos-khaki.vercel.app";
+const setlistShareUrl = (id: string) =>
+  new URL("/setlists/" + encodeURIComponent(id), shareOrigin).href;
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const list = await getSet((await params).id);
   if (!list) return { title: "Setlist unavailable" };
   const title = list.title + " · " + longDate(list.date),
-    url = origin() + "/setlists/" + list.id;
+    url = setlistShareUrl(list.id);
   return {
     title,
     alternates: { canonical: url },
@@ -25,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       url,
       images: [
         {
-          url: origin() + "/share-image",
+          url: new URL("/share-image", shareOrigin).href,
           width: 1200,
           height: 630,
           alt: "okos · One King! One Sound~",
@@ -46,7 +51,7 @@ export default async function SetPage({ params }: Props) {
         <Link href="/" className="back">
           <ChevronLeft /> Setlists
         </Link>
-        <Share url={origin() + "/setlists/" + list.id} title={list.title} />
+        <Share url={setlistShareUrl(list.id)} title={list.title} />
       </div>
       <header className="setHeader">
         <div className="kicker">
