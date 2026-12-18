@@ -610,6 +610,7 @@ button[aria-disabled="true"] {
 }
 .playActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 20px;
 }
@@ -813,11 +814,46 @@ figure {
 }
 figcaption {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   color: var(--muted);
   font-size: 14px;
   font-weight: 650;
+}
+figcaption > span:first-child {
+  margin-right: auto;
+}
+.printError {
+  order: 1;
+  flex-basis: 100%;
+}
+.printSheets {
+  display: none;
+}
+@media print {
+  @page sheetMusic {
+    margin: 0;
+  }
+  body:has(> .printSheets[data-ready]) > :not(.printSheets) {
+    display: none !important;
+  }
+  .printSheets[data-ready] {
+    display: block;
+    page: sheetMusic;
+  }
+  .printSheets img {
+    /* Allow for fractional paper dimensions without spilling onto a blank page. */
+    display: block;
+    width: 100%;
+    height: calc(100vh - 1px);
+    padding: 0.3in;
+    object-fit: contain;
+    break-inside: avoid;
+  }
+  .printSheets img + img {
+    break-before: page;
+  }
 }
 .sheetButton {
   display: block;
@@ -899,6 +935,7 @@ dialog:has(.viewer)[open] {
   color: white;
 }
 dialog:has(.viewer) .modalHead {
+  gap: 6px;
   padding: 10px 14px;
   margin: 0;
 }
@@ -1011,32 +1048,36 @@ dialog:has(.viewer) :focus-visible,
   font-size: 16px;
   max-width: 40vw;
 }
-.readerControlsToggle {
+dialog:has(.viewer) .readerControlsToggle {
+  width: auto;
+  padding-inline: 12px;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+dialog.readerFocusMode:has(.viewer)[open] {
+  padding: 0;
+}
+dialog.readerFocusMode .modalHead {
+  position: absolute;
+  z-index: 1;
+  top: max(6px, env(safe-area-inset-top));
+  right: max(6px, env(safe-area-inset-right));
+  padding: 0;
+}
+dialog.readerFocusMode .modalHead .icon {
+  background: #0e1917e8;
+}
+dialog.readerFocusMode .modalHead .icon:hover {
+  background: var(--green);
+}
+dialog.readerFocusMode :is(.readerHeading, .readerNotes, .viewerTools) {
   display: none;
 }
 @media (max-width: 767px), (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {
-  dialog:has(.viewer) .modalHead {
-    gap: 6px;
-  }
   dialog:has(.viewer) .readerControlsToggle {
-    display: grid;
-    margin-inline-start: auto;
-    flex-shrink: 0;
+    padding-inline: 8px;
   }
-  dialog.readerFocusMode:has(.viewer)[open] {
-    padding: 0;
-  }
-  dialog.readerFocusMode .modalHead {
-    position: absolute;
-    z-index: 1;
-    top: max(6px, env(safe-area-inset-top));
-    right: max(6px, env(safe-area-inset-right));
-    padding: 0;
-  }
-  dialog.readerFocusMode .modalHead .icon {
-    background: #0e1917e8;
-  }
-  dialog.readerFocusMode :is(.readerHeading, .readerNotes, .viewerTools) {
+  .readerControlsToggle span {
     display: none;
   }
 }
@@ -1366,6 +1407,15 @@ dialog input[type="date"]::-webkit-date-and-time-value {
   .playActions > * {
     flex: 1;
     padding-inline: 8px;
+  }
+  .playActions > .printSet:nth-child(3),
+  .playActions > .printError {
+    flex-basis: 100%;
+  }
+  .songPage figcaption button {
+    padding-inline: 5px;
+    gap: 4px;
+    font-size: 14px;
   }
   .setHeader {
     padding: 20px 0;

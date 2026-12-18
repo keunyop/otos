@@ -73,9 +73,11 @@ function TrackPlayer({
 export function Playlist({
   tracks,
   start,
+  print,
 }: {
   tracks: Track[];
   start: ReactNode;
+  print: ReactNode;
 }) {
   const [index, setIndex] = useState(-1);
   const [skipped, setSkipped] = useState<Track | null>(null);
@@ -101,6 +103,7 @@ export function Playlist({
               : `Play ${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`}
           </button>
         )}
+        {print}
       </div>
       {skipped && (
         <p role="status">

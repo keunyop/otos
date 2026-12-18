@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useSession, Modal } from "./session";
 import { useSheetSwipe } from "./sheet-swipe";
+import { PrintSheets } from "./print-sheets";
 import { LikeButton } from "./like-button";
 import { DeleteButton } from "./set-actions";
 import { action, message } from "./client";
@@ -90,6 +91,9 @@ export function Sheets({
   );
   const [zoom, setZoom] = useState(1);
   const [showReaderControls, setShowReaderControls] = useState(false);
+  const controlsLabel = showReaderControls
+    ? "Hide reader controls"
+    : "Show reader controls";
   const size = index === null ? null : song.page_sizes?.[song.pages[index]];
   const router = useRouter();
   const [changing, navigate] = useTransition();
@@ -164,6 +168,7 @@ export function Sheets({
               <span>
                 Page {i + 1} of {song.pages.length}
               </span>
+              {i === 0 && <PrintSheets pages={song.pages} />}
               <button
                 className="textBtn"
                 onClick={() => {
@@ -234,13 +239,13 @@ export function Sheets({
               <button
                 type="button"
                 className="icon readerControlsToggle"
-                aria-label={
-                  showReaderControls ? "Hide reader controls" : "Show reader controls"
-                }
+                aria-label={controlsLabel}
+                title={controlsLabel}
                 aria-expanded={showReaderControls}
                 onClick={() => setShowReaderControls((shown) => !shown)}
               >
                 <SlidersHorizontal aria-hidden="true" />
+                <span>Controls</span>
               </button>
             )
           }

@@ -1,3 +1,4 @@
+import { PrintSheets } from "@/components/print-sheets";
 import { Playlist } from "@/components/playlist";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -71,6 +72,9 @@ export default async function SetPage({ params }: Props) {
               >
                 <BookOpen /> Start set
               </Link>
+            }
+            print={
+              <PrintSheets wholeSet pages={songs.flatMap((song) => song.pages)} />
             }
             tracks={songs.flatMap((s) =>
               s.listening_url
