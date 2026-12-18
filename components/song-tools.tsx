@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  SlidersHorizontal,
   Check,
   Files,
   RotateCw,
@@ -88,6 +89,7 @@ export function Sheets({
     entry === "full-first" || entry === "full-last" ? firstPage : null,
   );
   const [zoom, setZoom] = useState(1);
+  const [showReaderControls, setShowReaderControls] = useState(false);
   const size = index === null ? null : song.page_sizes?.[song.pages[index]];
   const router = useRouter();
   const [changing, navigate] = useTransition();
@@ -101,6 +103,7 @@ export function Sheets({
   }
   function close() {
     setIndex(null);
+    setShowReaderControls(false);
     if (entry?.startsWith("full-")) {
       const url = new URL(window.location.href);
       url.searchParams.delete("reader");
@@ -189,6 +192,9 @@ export function Sheets({
       )}
       {index !== null && (
         <Modal
+          className={
+            count > 0 && !showReaderControls ? "readerFocusMode" : undefined
+          }
           title={
             song.title + (count ? ", Page " + (index + 1) + " of " + count : "")
           }
@@ -222,6 +228,21 @@ export function Sheets({
                 </>
               )}
             </div>
+          }
+          headerAction={
+            count > 0 && (
+              <button
+                type="button"
+                className="icon readerControlsToggle"
+                aria-label={
+                  showReaderControls ? "Hide reader controls" : "Show reader controls"
+                }
+                aria-expanded={showReaderControls}
+                onClick={() => setShowReaderControls((shown) => !shown)}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+              </button>
+            )
           }
           close={close}
           onKeyDown={(e) => {

@@ -28,6 +28,7 @@ export function Modal({
   title,
   className,
   heading,
+  headerAction,
   onKeyDown,
   close,
   children,
@@ -35,6 +36,7 @@ export function Modal({
   title: string;
   className?: string;
   heading?: ReactNode;
+  headerAction?: ReactNode;
   onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>;
   close: () => void;
   children: ReactNode;
@@ -61,6 +63,7 @@ export function Modal({
     >
       <div className="modalHead">
         {heading ?? <h2>{title}</h2>}
+        {headerAction}
         <button
           type="button"
           className="icon"

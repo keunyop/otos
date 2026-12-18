@@ -1011,6 +1011,35 @@ dialog:has(.viewer) :focus-visible,
   font-size: 16px;
   max-width: 40vw;
 }
+.readerControlsToggle {
+  display: none;
+}
+@media (max-width: 767px), (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {
+  dialog:has(.viewer) .modalHead {
+    gap: 6px;
+  }
+  dialog:has(.viewer) .readerControlsToggle {
+    display: grid;
+    margin-inline-start: auto;
+    flex-shrink: 0;
+  }
+  dialog.readerFocusMode:has(.viewer)[open] {
+    padding: 0;
+  }
+  dialog.readerFocusMode .modalHead {
+    position: absolute;
+    z-index: 1;
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    padding: 0;
+  }
+  dialog.readerFocusMode .modalHead .icon {
+    background: #0e1917e8;
+  }
+  dialog.readerFocusMode :is(.readerHeading, .readerNotes, .viewerTools) {
+    display: none;
+  }
+}
 @media (max-width: 480px) {
   .viewerTools {
     padding-inline: 8px;
