@@ -75,6 +75,52 @@ export function Modal({
     </dialog>
   );
 }
+export function PrivateSet({ home = false }: { home?: boolean }) {
+  const { run } = useSession();
+  return (
+    <main className="home">
+      <section className="featured welcome">
+        <div className="featuredText">
+          <div className="kicker">
+            <ListMusic size={17} /> Team setlists
+          </div>
+          <h1>
+            {home ? "Ready for rehearsal?" : "Sign in to open this setlist"}
+          </h1>
+          <p>
+            {home
+              ? "Sign in to see your next service, or join your band with an invite code."
+              : "Only members of this team can see the songs and band notes."}
+          </p>
+          <button className="darkButton" onClick={() => run()}>
+            Sign in or join <ArrowUpRight />
+          </button>
+        </div>
+        <div className="vinyl" aria-hidden="true">
+          <div>
+            <AudioLines />
+            <i />
+            okos
+          </div>
+        </div>
+      </section>
+      <Link className="back" href="/songs">
+        <Library /> Browse the shared song library
+      </Link>
+    </main>
+  );
+}
+
+type Mode = "email" | "code" | "legacy" | "profile" | "connect" | "confirm";
+const headings = {
+  email: "Sign in or join okos",
+  code: "Check your email",
+  legacy: "Username sign-in",
+  profile: "Account settings",
+  connect: "Connect your email",
+  confirm: "Verify your email",
+};
+
 export function Shell({
   user,
   children,
@@ -82,38 +128,48 @@ export function Shell({
   user: Member | null;
   children: ReactNode;
 }) {
-  const [login, setLogin] = useState(false),
-    [profile, setProfile] = useState(false),
-    [signup, setSignup] = useState(false),
+  const [mode, setMode] = useState<Mode | null>(null),
+    [email, setEmail] = useState(""),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
   const pending = useRef<(() => void) | null>(null),
     router = useRouter();
   const library = usePathname().startsWith("/songs");
-  function dismiss() {
-    if (!busy) {
-      setLogin(false);
+  function show(next: Mode | null) {
+    setMode(next);
+    setError("");
+    setNotice("");
+    if (!next) {
+      setEmail("");
       pending.current = null;
-      setError("");
     }
   }
   function open(fn?: () => void) {
     pending.current = fn ?? null;
-    setSignup(false);
-    setError("");
-    setLogin(true);
+    show("email");
   }
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function perform(name: string, data: object = {}) {
     if (busy) return;
-    const data = Object.fromEntries(new FormData(e.currentTarget));
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      await action(signup ? "sign-up" : "sign-in", data);
-      setLogin(false);
+      await action(name, data);
+      if (name === "send-code" || name === "send-link-code") {
+        show(name === "send-code" ? "code" : "confirm");
+        return;
+      }
+      if (name === "revoke-sessions") {
+        setNotice("Signed out on other devices.");
+        return;
+      }
+      if (name === "sign-out") {
+        window.location.replace("/");
+        return;
+      }
       const next = pending.current;
-      pending.current = null;
+      show(null);
       router.refresh();
       next?.();
     } catch (e) {
@@ -122,33 +178,19 @@ export function Shell({
       setBusy(false);
     }
   }
-  async function saveName(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    const displayName = new FormData(event.currentTarget).get("displayName");
-    setBusy(true);
-    setError("");
-    try {
-      await action("update-name", { displayName });
-      setProfile(false);
-      router.refresh();
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function logout() {
-    setBusy(true);
-    try {
-      await action("sign-out");
-      setProfile(false);
-      router.refresh();
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-    }
+    if (!mode) return;
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    const names = {
+      email: "send-code",
+      code: "check-code",
+      legacy: "sign-in",
+      profile: "update-name",
+      connect: "send-link-code",
+      confirm: "link-email",
+    };
+    void perform(names[mode], { ...data, email });
   }
   return (
     <Context.Provider value={{ user, run: (fn) => (user ? fn?.() : open(fn)) }}>
@@ -177,10 +219,7 @@ export function Shell({
           {user ? (
             <button
               className="account"
-              onClick={() => {
-                setError("");
-                setProfile(true);
-              }}
+              onClick={() => show("profile")}
               aria-label={"Account settings for " + user.name}
               aria-haspopup="dialog"
             >
@@ -194,100 +233,182 @@ export function Shell({
           )}
         </div>
       </header>
-      {error && !login && !profile && <p role="alert">{error}</p>}
       {children}
-      {profile && user && (
+      {mode && (
         <Modal
-          title="Account settings"
+          title={headings[mode]}
+          key={mode}
           close={() => {
-            if (!busy) {
-              setProfile(false);
-              setError("");
-            }
+            if (!busy) show(null);
           }}
         >
-          <form onSubmit={saveName}>
-            <label>
-              Name
-              <input
-                autoComplete="name"
-                name="displayName"
-                maxLength={80}
-                defaultValue={user.name}
-                required
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <button className="primary wide" disabled={busy}>
-              Save name
-            </button>
-          </form>
-          <button className="textBtn wide" onClick={logout} disabled={busy}>
-            <LogOut size={16} />
-            Sign out
-          </button>
-        </Modal>
-      )}
-      {login && (
-        <Modal
-          title={signup ? "Create an account" : "Sign in to okos"}
-          close={dismiss}
-        >
           <form onSubmit={submit}>
-            {signup && (
-              <label>
-                Name
-                <input
-                  name="displayName"
-                  autoComplete="name"
-                  maxLength={80}
-                  required
-                />
-              </label>
-            )}
-            <label>
-              Username
-              <input
-                name="username"
-                autoComplete="username"
-                required
-                minLength={3}
-                maxLength={28}
-                autoCapitalize="none"
-                spellCheck={false}
-                aria-describedby={signup ? "username-help" : undefined}
-              />
-            </label>
-            {signup && (
-              <small id="username-help">
-                Use 3–28 letters, numbers or underscores.
-              </small>
-            )}
-            <label>
-              Password
-              <input
-                name="password"
-                type="password"
-                autoComplete={signup ? "new-password" : "current-password"}
-                required
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <button className="primary wide" disabled={busy}>
-              {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
-            </button>
-            <button
-              type="button"
-              className="textBtn wide"
-              onClick={() => {
-                setSignup(!signup);
-                setError("");
-              }}
-            >
-              {signup
-                ? "Already have an account? Sign in"
-                : "New to okos? Create an account"}
-            </button>
+            <fieldset disabled={busy}>
+              {(mode === "email" || mode === "connect") && (
+                <>
+                  <p>
+                    {mode === "connect"
+                      ? "Use an email you haven’t used with okos. Once verified, you’ll sign in by email and keep your teams and songs."
+                      : "We’ll send a one-time code. If you’re new, verifying your email creates your account."}
+                  </p>
+                  <label>
+                    Email
+                    <input
+                      data-initial-focus
+                      type="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      maxLength={254}
+                    />
+                  </label>
+                </>
+              )}
+              {mode === "legacy" && (
+                <label>
+                  Username
+                  <input
+                    name="username"
+                    data-initial-focus
+                    autoComplete="username"
+                    required
+                    maxLength={28}
+                    autoCapitalize="none"
+                  />
+                </label>
+              )}
+              {(mode === "legacy" || mode === "connect") && (
+                <label>
+                  Current password
+                  <input
+                    name="password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+              )}
+              {(mode === "code" || mode === "confirm") && (
+                <>
+                  <p>
+                    Enter the code sent to <strong>{email}</strong>. It expires
+                    in five minutes.
+                  </p>
+                  {mode === "confirm" && (
+                    <small>
+                      Already using this address on okos? Choose another email
+                      to connect this account.
+                    </small>
+                  )}
+                  <label>
+                    Six-digit code
+                    <input
+                      className="otp"
+                      data-initial-focus
+                      name="otp"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                    />
+                  </label>
+                  {mode === "code" && (
+                    <label>
+                      Name <em>For new accounts</em>
+                      <input
+                        name="displayName"
+                        autoComplete="name"
+                        placeholder="What your band calls you"
+                        maxLength={80}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+              {mode === "profile" && user && (
+                <>
+                  {user.email && <p>{user.email}</p>}
+                  <label>
+                    Name
+                    <input
+                      autoComplete="name"
+                      name="displayName"
+                      maxLength={80}
+                      defaultValue={user.name}
+                      required
+                    />
+                  </label>
+                </>
+              )}
+              {error && <p role="alert">{error}</p>}
+              {notice && <p role="status">{notice}</p>}
+              <button className="primary wide">
+                {busy
+                  ? "Please wait…"
+                  : {
+                      email: "Send code",
+                      connect: "Send code",
+                      confirm: "Verify and connect",
+                      code: "Continue",
+                      legacy: "Sign in",
+                      profile: "Save name",
+                    }[mode]}
+              </button>
+              {mode === "profile" ? (
+                <>
+                  {!user?.email && (
+                    <button
+                      type="button"
+                      className="outline wide"
+                      onClick={() => show("connect")}
+                    >
+                      Connect email sign-in
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="textBtn wide"
+                    onClick={() => perform("revoke-sessions")}
+                  >
+                    Sign out on other devices
+                  </button>
+                  <button
+                    type="button"
+                    className="textBtn wide"
+                    onClick={() => perform("sign-out")}
+                  >
+                    <LogOut size={16} /> Sign out
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="textBtn wide"
+                  onClick={() =>
+                    show(
+                      mode === "email"
+                        ? "legacy"
+                        : mode === "confirm"
+                          ? "connect"
+                          : mode === "connect"
+                            ? "profile"
+                            : "email",
+                    )
+                  }
+                >
+                  {mode === "email"
+                    ? "Use an existing username"
+                    : mode === "legacy"
+                      ? "Use email instead"
+                      : mode === "connect"
+                        ? "Back to account"
+                        : "Change email or request a new code"}
+                </button>
+              )}
+            </fieldset>
           </form>
         </Modal>
       )}

@@ -1,6 +1,9 @@
 import { audioAction } from "@/lib/cloud-audio";
 import { after } from "next/server";
-import { auth, limitAuth, member, origin } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { teamAction } from "@/lib/teams";
+import { accountAction } from "@/lib/account";
+import { limitAuth, member, origin } from "@/lib/auth";
 import { mutate } from "@/lib/actions";
 import { cleanStorage } from "@/lib/storage";
 import { need, Problem } from "@/lib/db";
@@ -22,8 +25,7 @@ export async function POST(
       "Please send a JSON request.",
     );
     const raw = await req.text();
-    if (action !== "sign-in" && action !== "sign-up")
-      need(raw.length < 24000, 413, "This request is too large.");
+    need(raw.length < 24000, 413, "This request is too large.");
     let b;
     try {
       b = JSON.parse(raw);
@@ -35,75 +37,36 @@ export async function POST(
       400,
       "Please check the request.",
     );
-    const displayName = () => {
-      const name =
-        typeof b.displayName === "string" ? b.displayName.trim() : "";
-      need(
-        name.length > 0 && name.length <= 80,
-        400,
-        "Enter a name of up to 80 characters.",
-      );
-      return name;
-    };
-    if (action === "sign-in" || action === "sign-up" || action === "sign-out") {
-      let result: Response;
-      if (action === "sign-out")
-        result = await auth().api.signOut({
-          headers: req.headers,
-          asResponse: true,
-        });
-      else {
-        const name = typeof b.username === "string" ? b.username.trim() : "";
-        need(
-          /^[a-zA-Z0-9_]{3,28}$/.test(name),
-          400,
-          "Use 3–28 letters, numbers or underscores for your username.",
-        );
-        need(
-          typeof b.password === "string" && b.password !== "",
-          400,
-          "Enter a password.",
-        );
-        const email = name.toLowerCase() + "@members.otos.invalid";
-        await limitAuth(req, name.toLowerCase());
-        result =
-          action === "sign-up"
-            ? await auth().api.signUpEmail({
-                headers: req.headers,
-                body: {
-                  name,
-                  displayName: displayName(),
-                  email,
-                  password: b.password,
-                },
-                asResponse: true,
-              })
-            : await auth().api.signInEmail({
-                headers: req.headers,
-                body: { email, password: b.password, rememberMe: true },
-                asResponse: true,
-              });
-      }
-      if (!result.ok)
-        throw new Problem(
-          result.status,
-          action === "sign-up"
-            ? "That username may already be taken. Try another."
-            : "The username or password is incorrect.",
-        );
-      const out = Response.json({ ok: true });
-      for (const cookie of result.headers.getSetCookie())
-        out.headers.append("Set-Cookie", cookie);
-      return out;
-    }
+    if (
+      [
+        "sign-in",
+        "sign-out",
+        "send-code",
+        "check-code",
+        "send-link-code",
+        "link-email",
+        "revoke-sessions",
+        "update-name",
+      ].includes(action)
+    )
+      return await accountAction(action, b, req);
     const current = await member();
     need(current, 401, "Sign in to continue.");
-    if (action === "update-name") {
-      await auth().api.updateUser({
-        headers: req.headers,
-        body: { displayName: displayName() },
+    if (action.endsWith("-team")) {
+      if (action === "join-team" || action === "create-team")
+        await limitAuth(req, action + "/" + current.id);
+      const result = await teamAction(action, b, current.id);
+      if ("id" in result && result.id)
+        (await cookies()).set("okos-team", result.id, {
+          path: "/",
+          sameSite: "lax",
+          httpOnly: true,
+          secure: origin().startsWith("https:"),
+          maxAge: 60 * 60 * 24 * 90,
+        });
+      return Response.json(result, {
+        headers: { "Cache-Control": "private, no-store" },
       });
-      return Response.json({ ok: true });
     }
     const data = ["prepare-audio", "verify-audio", "delete-audio"].includes(
       action,
@@ -117,6 +80,8 @@ export async function POST(
         "edit-song",
         "add-song",
         "prepare-photo",
+        "prepare-version-photo",
+        "add-version",
         "delete-audio",
         "prepare-audio",
       ].includes(action)

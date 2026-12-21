@@ -1,3 +1,4 @@
+import { PrivateSet } from "@/components/session";
 import { Playlist } from "@/components/playlist";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -36,14 +37,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 export default async function SetPage({ params }: Props) {
   const list = await getSet((await params).id);
+  const user = await member();
+  if (!user) return <PrivateSet />;
   if (!list) notFound();
-  const user = await member(),
-    songs = await getSongs(list.id, user?.id),
-    manager = user?.id === list.owner;
+  const songs = await getSongs(list.id, user.id),
+    manager = user.id === list.owner || user.id === list.team_owner;
   return (
     <main>
       <div className="songToolbar">
-        <Link href="/" className="back">
+        <Link href={"/?team=" + list.team_id} className="back">
           <ChevronLeft /> Setlists
         </Link>
         <Share url={origin() + "/setlists/" + list.id} title={list.title} />
@@ -53,6 +55,7 @@ export default async function SetPage({ params }: Props) {
           <CalendarDays size={16} />
           {longDate(list.date)}
         </div>
+        <p className="teamPrivacy">{list.team_name} · Members only</p>
         <div className="editTitle">
           <h1>{list.title}</h1>
           {manager && <SetForm list={list} />}
@@ -81,7 +84,10 @@ export default async function SetPage({ params }: Props) {
         songs={songs.map((s) => ({
           id: s.id,
           title: s.title,
-          cue: s.description.split("\n")[0].slice(0, 120),
+          cue: [s.link_label, s.chart_label, s.description.split("\n")[0]]
+            .filter(Boolean)
+            .join(" · ")
+            .slice(0, 120),
           pages: s.pages.length,
           audio: !!s.listening_url,
           likes: s.likes,

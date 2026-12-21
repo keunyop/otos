@@ -1,4 +1,8 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { teamsFor } from "@/lib/teams";
+import { JoinTeam, TeamBar } from "@/components/teams";
+import { PrivateSet } from "@/components/session";
 import {
   ArrowRight,
   AudioLines,
@@ -74,17 +78,31 @@ function Vinyl() {
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; view?: string }>;
+  searchParams: Promise<{ q?: string; view?: string; team?: string }>;
 }) {
   const params = await searchParams;
   const q = String(params.q ?? "")
     .trim()
     .slice(0, 160);
   const today = vancouverToday();
-  const [next, all, user] = await Promise.all([
-    getNextSet(today),
-    getHome(q),
-    member(),
+  const user = await member();
+  if (!user) return <PrivateSet home />;
+  const teams = await teamsFor(user.id);
+  const selected = params.team || (await cookies()).get("okos-team")?.value;
+  const team = teams.find((t) => t.id === selected) ?? teams[0];
+  if (!team)
+    return (
+      <main className="narrow home">
+        <h1>Setlists</h1>
+        <JoinTeam />
+        <Link className="back" href="/teams">
+          Manage teams <ArrowRight />
+        </Link>
+      </main>
+    );
+  const [next, all] = await Promise.all([
+    getNextSet(today, user.id, team.id),
+    getHome(q, user.id, team.id),
   ]);
   const views = [
     { id: "all", title: "All setlists" },
@@ -103,9 +121,10 @@ export default async function Home({
           : all;
   return (
     <main className="home">
+      <TeamBar active={team} teams={teams} />
       <div className="pageTitle">
         <h1>Setlists</h1>
-        <SetForm />
+        <SetForm team={team} />
       </div>
       <section className="featured" aria-label="Next up">
         <div className="featuredText">
@@ -150,6 +169,7 @@ export default async function Home({
                 href={{
                   pathname: "/",
                   query: {
+                    team: team.id,
                     ...(q ? { q } : {}),
                     ...(v.id !== "all" ? { view: v.id } : {}),
                   },
@@ -159,7 +179,7 @@ export default async function Home({
               </Link>
             ))}
           </nav>
-          <SearchForm query={q} view={view.id} />
+          <SearchForm query={q} view={view.id} team={team.id} />
         </div>
         {items.length ? (
           <Index items={items} />

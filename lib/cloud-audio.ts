@@ -20,6 +20,17 @@ export async function audioAction(
 ) {
   const id = uuid(body.id),
     song = uuid(body.song);
+  need(
+    (
+      await rows(
+        `select 1 from otos.songs s join otos.member_sets m on s.setlist=m.id
+     where s.id=$1 and m.member=$2`,
+        [song, owner],
+      )
+    ).length,
+    404,
+    "Recording unavailable.",
+  );
   if (action === "prepare-audio") {
     const mime = body.mime,
       size = body.size,
@@ -111,18 +122,23 @@ export async function audioAction(
   );
   return {};
 }
-async function verifiedAudio(id: string) {
+async function verifiedAudio(id: string, member: string) {
   const [r] = await rows<AudioRow>(
-    "select * from otos.recordings where id=$1 and verified",
-    [uuid(id)],
+    `select r.* from otos.recordings r join otos.songs s on s.id=r.song
+     join otos.member_sets m on m.id=s.setlist where r.id=$1 and r.verified and m.member=$2`,
+    [uuid(id), member],
   );
   need(r, 404, "Recording unavailable.");
   return r;
 }
 
 // Browser decoding needs same-origin bytes. Keep normal playback on signed URLs.
-export async function reviewAudio(id: string, signal: AbortSignal) {
-  const r = await verifiedAudio(id);
+export async function reviewAudio(
+  id: string,
+  member: string,
+  signal: AbortSignal,
+) {
+  const r = await verifiedAudio(id, member);
   need(
     r.size <= maxTakeBytes,
     413,
@@ -145,8 +161,8 @@ export async function reviewAudio(id: string, signal: AbortSignal) {
     },
   });
 }
-export async function audioUrl(id: string) {
-  const r = await verifiedAudio(id);
+export async function audioUrl(id: string, member: string) {
+  const r = await verifiedAudio(id, member);
   return getSignedUrl(
     s3,
     new GetObjectCommand({

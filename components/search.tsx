@@ -5,10 +5,12 @@ export function SearchForm({
   library = false,
   query,
   view = "all",
+  team,
 }: {
   library?: boolean;
   query: string;
   view?: string;
+  team?: string;
 }) {
   const target = library ? "/songs" : "/#all-setlists";
   const label = library
@@ -16,6 +18,7 @@ export function SearchForm({
     : "Search by setlist or song title";
   return (
     <form action={target} role="search" className="setSearch">
+      {team && <input type="hidden" name="team" value={team} />}
       {view !== "all" && <input type="hidden" name="view" value={view} />}
       <div className="searchField">
         <Search size={18} />
@@ -35,7 +38,11 @@ export function SearchForm({
       {query && (
         <Link
           className="textBtn"
-          href={view === "all" ? target : "/?view=" + view + "#all-setlists"}
+          href={
+            library
+              ? target
+              : "/?team=" + team + "&view=" + view + "#all-setlists"
+          }
         >
           <X /> Clear search
         </Link>

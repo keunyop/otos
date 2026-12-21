@@ -1,5 +1,7 @@
 import "server-only";
 import { betterAuth } from "better-auth";
+import { emailOTP } from "better-auth/plugins/email-otp";
+import { createTransport } from "nodemailer";
 import { Kysely, PostgresDialect } from "kysely";
 import { headers } from "next/headers";
 import { cache } from "react";
@@ -26,9 +28,49 @@ function makeAuth() {
     },
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 1,
-      maxPasswordLength: Number.POSITIVE_INFINITY,
+      disableSignUp: true,
     },
+    plugins: [
+      emailOTP({
+        otpLength: 6,
+        expiresIn: 300,
+        allowedAttempts: 3,
+        storeOTP: {
+          hash: async (code) =>
+            createHmac("sha256", process.env.BETTER_AUTH_SECRET!)
+              .update("otp/" + code)
+              .digest("hex"),
+        },
+        changeEmail: { enabled: true },
+        async sendVerificationOTP({ email, otp }) {
+          const host = process.env.OTOS_SMTP_HOST!;
+          const port = Number(process.env.OTOS_SMTP_PORT || 587);
+          const mail = createTransport({
+            host,
+            port,
+            secure: port === 465,
+            requireTLS: host !== "127.0.0.1" && port !== 465,
+            auth: process.env.OTOS_SMTP_USER
+              ? {
+                  user: process.env.OTOS_SMTP_USER,
+                  pass: process.env.OTOS_SMTP_PASSWORD,
+                }
+              : undefined,
+            connectionTimeout: 10000,
+            socketTimeout: 15000,
+          });
+          await mail.sendMail({
+            from: process.env.OTOS_SMTP_FROM,
+            to: email,
+            subject: "Your okos verification code",
+            text:
+              "Your okos code is " +
+              otp +
+              ". It expires in 5 minutes. Never share this code. If you did not request it, ignore this email.",
+          });
+        },
+      }),
+    ],
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 86400,
@@ -39,6 +81,7 @@ function makeAuth() {
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },
     telemetry: { enabled: false },
+    logger: { disabled: true },
   });
 }
 export const auth = () => (singleton ??= makeAuth());
@@ -50,15 +93,16 @@ export const member = cache(async () => {
     ? {
         id: session.user.id,
         name: session.user.displayName || session.user.name,
+        email: session.user.emailVerified ? session.user.email : null,
       }
     : null;
 });
-export async function limitAuth(req: Request, name: string) {
+export async function limitAuth(req: Request, name: string, maxAttempts = 12) {
   const ip =
     req.headers.get("x-vercel-forwarded-for")?.split(",")[0] || "local";
   for (const [key, max] of [
     ["ip/" + ip, 45],
-    ["name/" + name, 12],
+    ["name/" + name, maxAttempts],
   ] as const) {
     const digest = createHmac("sha256", process.env.BETTER_AUTH_SECRET!)
       .update(key)

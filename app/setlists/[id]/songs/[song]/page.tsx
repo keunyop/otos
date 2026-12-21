@@ -1,3 +1,4 @@
+import { PrivateSet } from "@/components/session";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Listen } from "@/components/listen";
@@ -25,21 +26,25 @@ export default async function SongPage({
 }) {
   const { id, song: key } = await params,
     list = await getSet(id);
+  const user = await member();
+  if (!user) return <PrivateSet />;
   if (!list) notFound();
-  const user = await member(),
-    songs = await getSongs(id, user?.id),
+  const songs = await getSongs(id, user.id),
     index = songs.findIndex((s) => s.id === key),
     song = songs[index];
   if (!song) notFound();
   const cloud = user
     ? await rows<Omit<CloudTake, "recordedAt"> & { created_at: Date }>(
-        `select r.id,r.owner,r.created_at,coalesce(u."displayName",u.name) as uploader from otos.recordings r join otos."user" u on u.id=r.owner where r.song=$1 and r.verified order by r.created_at desc`,
-        [song.id],
+        `select r.id,r.owner,r.created_at,coalesce(u."displayName",u.name) as uploader from otos.recordings r join otos."user" u on u.id=r.owner join otos.songs s on s.id=r.song join otos.member_sets ms on ms.id=s.setlist and ms.member=$2 where r.song=$1 and r.verified order by r.created_at desc`,
+        [song.id, user.id],
       )
     : [];
   const { reader } = await searchParams;
-  const notes = await getNotes(song.id);
-  const manage = user?.id === song.owner || user?.id === list.owner;
+  const notes = await getNotes(song.id, user.id);
+  const manage =
+    user?.id === song.owner ||
+    user.id === list.owner ||
+    user.id === list.team_owner;
   return (
     <main className="songPage" key={song.id}>
       <div className="songToolbar">
@@ -91,6 +96,16 @@ export default async function SongPage({
           </Link>
         )}
       </div>
+      {(song.link_label || song.chart_label) && (
+        <p className="teamPrivacy">
+          {[
+            song.link_label && "Listen · " + song.link_label,
+            song.chart_label && "Chart · " + song.chart_label,
+          ]
+            .filter(Boolean)
+            .join("   /   ")}
+        </p>
+      )}
       {song.description && <p className="description">{song.description}</p>}
       <nav className="practiceLinks" aria-label="On this song">
         {song.pages.length ? (
@@ -140,7 +155,12 @@ export default async function SongPage({
         title={song.title}
         aiReady={isPracticeAiEnabled()}
       />
-      <Discussion set={id} song={song} notes={notes} owner={list.owner} />
+      <Discussion
+        set={id}
+        song={song}
+        notes={notes}
+        owner={user.id === list.team_owner ? user.id : list.owner}
+      />
       <nav className="songFooter" aria-label="Continue through setlist">
         <Link className="back" href={"/setlists/" + id}>
           <ChevronLeft />

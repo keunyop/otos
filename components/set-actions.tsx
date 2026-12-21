@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { Plus, Share2, Copy, Check, Pencil, Trash2 } from "lucide-react";
 import { Modal, useSession } from "./session";
 import { action, message } from "./client";
-import { type Setlist, vancouverToday } from "@/lib/types";
-export function SetForm({ list }: { list?: Setlist }) {
+import { type Setlist, type Team, vancouverToday } from "@/lib/types";
+export function SetForm({ list, team }: { list?: Setlist; team?: Team }) {
   const { run } = useSession(),
     [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
@@ -22,6 +22,7 @@ export function SetForm({ list }: { list?: Setlist }) {
       await action(list ? "edit-setlist" : "create-setlist", {
         ...values,
         set: id.current,
+        team: team?.id,
       });
       setOpen(false);
       if (!list) router.push("/setlists/" + id.current + "/add");
@@ -56,6 +57,9 @@ export function SetForm({ list }: { list?: Setlist }) {
           title={list ? "Edit setlist" : "New setlist"}
         >
           <form onSubmit={save}>
+            <p className="teamPrivacy">
+              {team?.name ?? list?.team_name} · Members only
+            </p>
             <label>
               Setlist title
               <input
@@ -88,7 +92,7 @@ export function SetForm({ list }: { list?: Setlist }) {
             <DeleteButton
               what="setlist"
               data={{ set: list.id }}
-              destination="/"
+              destination={"/?team=" + list.team_id}
             />
           )}
         </Modal>

@@ -130,6 +130,99 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.teamBar,
+.memberRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+  flex-wrap: wrap;
+}
+.home > .teamBar {
+  border-bottom: 1px solid var(--line);
+  margin: -14px 0 22px;
+}
+.teamBar > svg {
+  color: var(--green);
+}
+.teamBar select,
+.versions select {
+  display: block;
+  padding: 10px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #899687;
+  border-radius: 10px;
+  color: var(--ink);
+  background-color: white;
+  text-overflow: ellipsis;
+}
+.teamBar select {
+  font-weight: 700;
+  max-width: calc(100% - 136px);
+  border-color: transparent;
+  background-color: transparent;
+  padding-left: 0;
+  margin-right: auto;
+}
+.teamBar input,
+.memberRow strong {
+  flex: 1;
+  min-width: 80px;
+}
+.teamNav a,
+.selectedSong {
+  overflow-wrap: anywhere;
+}
+.teamPrivacy {
+  margin: 8px 0;
+  font-size: 14px;
+  color: var(--green);
+  font-weight: 650;
+}
+.joinForm,
+.teamDetails {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.teamDetails summary {
+  padding: 10px 0;
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 650;
+}
+.versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 6px 16px;
+  margin-bottom: 12px;
+}
+.versions label {
+  min-width: 0;
+  margin: 10px 0 0;
+}
+.versions select {
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 500;
+}
+.welcome h1 {
+  margin: 14px 0;
+  font-size: clamp(26px, 5vw, 48px);
+}
+.welcome + .back {
+  gap: 8px;
+  margin-top: 12px;
+}
+.otp {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+  font-size: 20px;
+}
+dialog .wide + .wide {
+  margin-top: 8px;
+}
 .account svg,
 .brand {
   flex-shrink: 0;

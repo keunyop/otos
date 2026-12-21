@@ -1,0 +1,523 @@
+// Opt-in integration test. See README for the isolated PostgreSQL cluster.
+import { readFile } from "node:fs/promises";
+import { hashPassword } from "better-auth/crypto";
+import { randomBytes } from "node:crypto";
+import { createServer as httpServer } from "node:http";
+import { Client } from "pg";
+import { createServer } from "node:net";
+import { randomUUID as uid } from "node:crypto";
+import assert from "node:assert/strict";
+import { chromium } from "@playwright/test";
+import sharp from "sharp";
+const base = "http://localhost:3249";
+
+const database = process.env.OKOS_TEST_DATABASE;
+const port = Number(process.env.OKOS_TEST_PORT);
+assert.ok(
+  /^okos_test_[a-z0-9_]+$/.test(database ?? "") &&
+    Number.isInteger(port) &&
+    port > 1024,
+  "Set OKOS_TEST_DATABASE to a fresh okos_test_* database and OKOS_TEST_PORT to its loopback port.",
+);
+const db = new Client({ host: "127.0.0.1", port, user: "postgres", database });
+const password = randomBytes(24).toString("hex");
+Object.assign(process.env, {
+  OTOS_ORIGIN: "http://localhost:3249",
+  DATABASE_URL: "postgresql://otos_app@127.0.0.1:" + port + "/" + database,
+  OTOS_SMTP_HOST: "127.0.0.1",
+  OTOS_SMTP_PORT: "3250",
+  OTOS_SMTP_FROM: "okos@example.test",
+  OTOS_AWS_ROLE_ARN: "",
+  OTOS_SMTP_USER: "",
+  OTOS_AWS_ACCESS_KEY_ID: randomBytes(16).toString("hex"),
+  OTOS_AWS_SECRET_ACCESS_KEY: randomBytes(30).toString("hex"),
+  AWS_ENDPOINT_URL_S3: "http://127.0.0.1:3251",
+  AWS_EC2_METADATA_DISABLED: "true",
+  BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
+  OTOS_AI_REVIEW_ENABLED: "false",
+  NEXT_TELEMETRY_DISABLED: "1",
+  NODE_ENV: "production",
+});
+
+async function migrate() {
+  await db.query("begin");
+  // 001 creates a new schema and fails on a nonempty installation.
+  for (const file of [
+    "001_initial",
+    "002_listening_url",
+    "003_library_recordings",
+    "004_shared_library",
+  ])
+    await db.query(await readFile("db/" + file + ".sql", "utf8"));
+  await db.query(
+    "grant usage on schema otos to otos_app; grant select,insert,update,delete on all tables in schema otos to otos_app; revoke insert,update,delete on otos.migrations from otos_app",
+  );
+  const id = uid();
+  await db.query(
+    `insert into otos."user"(id,name,email,"displayName") values($1,'admin','admin@members.otos.invalid','Test leader')`,
+    [id],
+  );
+  await db.query(
+    `insert into otos.account(id,"accountId","providerId","userId",password,"createdAt","updatedAt") values(gen_random_uuid(),$1,'credential',$1,$2,now(),now())`,
+    [id, await hashPassword(password)],
+  );
+  await db.query(
+    `insert into otos.setlists(owner,title,service_date) select $1,'Synthetic Service '||n,current_date+n from generate_series(1,3) n`,
+    [id],
+  );
+  const song = uid();
+  await db.query(
+    `insert into otos.songs(id,setlist,owner,title,position,listening_url,description)
+select $1,id,owner,'Morning song',1,'https://example.org/studio','Private cue' from otos.setlists where title='Synthetic Service 1'`,
+    [song],
+  );
+  await db.query(
+    `with uploads as (insert into otos.uploads(owner,setlist,object_key,mime,size,checksum,verified,width,height)
+select owner,setlist,'synthetic/'||n,'image/png',100,n,true,320,480 from otos.songs cross join generate_series(1,2)n returning *)
+insert into otos.pages select id,$1,checksum::int from uploads`,
+    [song],
+  );
+  await db.query("commit");
+  await db.query("begin");
+  for (const file of ["005_teams", "006_song_versions"])
+    await db.query(await readFile("db/" + file + ".sql", "utf8"));
+
+  assert.equal(
+    (
+      await db.query(
+        "select count(*)::int n from otos.member_sets where team_name='KBCV Bluetyouth'",
+      )
+    ).rows[0].n,
+    3,
+  );
+  await db.query("commit");
+}
+let app, server, storage;
+const codes = [];
+const smtp = createServer((sock) => {
+  sock.setEncoding("utf8");
+  sock.write("220 localhost ESMTP\r\n");
+  let buf = "",
+    message = null;
+  sock.on("data", (part) => {
+    buf += part;
+    while (buf.includes("\r\n")) {
+      let i = buf.indexOf("\r\n");
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      if (message !== null) {
+        if (line !== ".") {
+          message += line + "\n";
+          continue;
+        }
+        const code = message.match(/code is (\d{6})/);
+        if (code) codes.push(code[1]);
+        message = null;
+        sock.write("250 OK\r\n");
+      } else if (line === "DATA") {
+        message = "";
+        sock.write("354 Go ahead\r\n");
+      } else if (line === "QUIT") sock.end("221 Bye\r\n");
+      else sock.write("250 localhost\r\n");
+    }
+  });
+});
+let browser;
+const user = () => ({ cookie: "" });
+const leader = user(),
+  band = user(),
+  stranger = user(),
+  guest = user();
+async function send(u, action, data = {}, status = 200) {
+  const res = await fetch(base + "/api/action/" + action, {
+    method: "POST",
+    headers: {
+      origin: base,
+      cookie: u.cookie,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(data),
+  });
+  const json = await res.json().catch(() => ({ error: "bad response" }));
+  assert.equal(
+    res.status,
+    status,
+    action + " " + res.status + " " + (json.error ?? ""),
+  );
+  const cookies = res.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .filter((c) => c.includes("session_token"));
+  if (cookies.length) u.cookie = cookies[0];
+  return json;
+}
+const get = (u, path) =>
+  fetch(base + path, { headers: { cookie: u.cookie }, redirect: "manual" });
+const sql = async (q, v) => (await db.query(q, v)).rows;
+const seed = uid().slice(0, 8);
+async function enroll(u, displayName) {
+  const email = seed + displayName + "@example.test";
+  await send(u, "send-code", { email });
+  const otp = codes.pop();
+  assert.ok(otp, "local mail");
+  await send(u, "check-code", { email, otp, displayName });
+  assert.ok(u.cookie);
+  await send(guest, "check-code", { email, otp }, 400);
+}
+try {
+  await db.connect();
+  await migrate();
+  await new Promise((r) => smtp.listen(3250, "127.0.0.1", r));
+  const next = (await import("next")).default;
+  app = next({ dev: false, hostname: "localhost", port: 3249 });
+  const handle = app.getRequestHandler();
+  await app.prepare();
+  server = httpServer((req, res) => handle(req, res));
+  await new Promise((r) => server.listen(3249, "127.0.0.1", r));
+  await send(leader, "sign-in", { username: "admin", password: password });
+  await enroll(band, "Singer");
+  await enroll(stranger, "Drummer");
+  console.log("Legacy, email OTP and replay denial passed");
+  const [origin] = await sql(
+    "select id,team_id from otos.setlists where title='Synthetic Service 1'",
+  );
+  const [original] = await sql(
+    "select id,library_id from otos.songs where setlist=$1 and title='Morning song'",
+    [origin.id],
+  );
+  const link = "/setlists/" + origin.id;
+  const origPage = (
+    await sql("select id from otos.pages where song=$1 order by position", [
+      original.id,
+    ])
+  )[0].id;
+  const originalUrl = link + "/songs/" + original.id;
+  assert.ok(
+    !(await (await get(guest, originalUrl)).text()).includes("Private cue"),
+  );
+  const { id: team } = await send(band, "create-team", {
+    name: "Choir " + seed,
+  });
+  const set = uid(),
+    song = uid(),
+    details = { set, date: "2031-03-04", title: "Choir private " + seed, team };
+  await send(band, "create-setlist", details);
+  await send(stranger, "create-setlist", { ...details, set: uid() }, 403);
+  await send(stranger, "edit-setlist", details, 404);
+  await send(stranger, "invite-team", { team }, 404);
+  await send(band, "add-song", { set: origin.id, song, title: "no" }, 404);
+  assert.ok(
+    !(await (await get(band, link)).text()).includes("Synthetic Service 1"),
+  );
+  assert.ok(
+    !(await (await get(leader, "/setlists/" + set)).text()).includes(
+      details.title,
+    ),
+  );
+  assert.ok(
+    (await (await get(leader, "/teams")).text()).includes("Choir " + seed),
+  );
+  const { code } = await send(leader, "invite-team", { team });
+  await send(stranger, "join-team", { code });
+  await send(stranger, "invite-team", { team }, 403);
+  await send(leader, "join-team", { code }, 400);
+  await send(stranger, "edit-setlist", details, 403);
+  const invite2 = await send(leader, "invite-team", { team: origin.team_id });
+  await send(stranger, "join-team", { code: invite2.code });
+  assert.ok(
+    (await (await get(stranger, "/?team=" + team)).text()).includes(
+      details.title,
+    ),
+  );
+  assert.ok(
+    !(await (await get(stranger, "/?team=" + origin.team_id)).text()).includes(
+      details.title,
+    ),
+  );
+  await send(stranger, "select-team", { team: origin.team_id });
+  await send(stranger, "leave-team", { team: origin.team_id });
+  await send(stranger, "select-team", { team: origin.team_id }, 404);
+  const cancelled = await send(band, "invite-team", { team });
+  await send(band, "revoke-team", { team });
+  await send(leader, "join-team", { code: cancelled.code }, 400);
+  console.log("Teams, admin management, private routes, one-use invite passed");
+  const lib = original.library_id;
+  const [item] = await (await get(guest, "/api/library?q=Morning")).json();
+  const [u] = await sql('select id from otos."user" where email=$1', [
+    seed + "singer@example.test",
+  ]);
+  const [draft] = await sql(
+    `insert into otos.uploads(owner,library_draft,object_key,mime,size,checksum,verified,width,height)
+ values($1,$2,$3,'image/png',100,'3',true,320,480) returning id`,
+    [u.id, lib, "fixture/" + seed],
+  );
+  assert.equal((await get(band, "/api/sheet/" + draft.id)).status, 404);
+  const version = {
+    library: lib,
+    label: "Live " + seed,
+    listeningUrl: "https://example.org/" + seed,
+    pages: [draft.id],
+  };
+  await send(stranger, "add-version", version, 400);
+  const added = await send(band, "add-version", version);
+  const [updated] = await (await get(guest, "/api/library?q=Morning")).json();
+  assert.ok(updated.charts.some((c) => c.id === added.chart));
+  assert.ok(updated.links.some((l) => l.id === added.link));
+  const pages = [];
+  for (const id of item.charts[0].pages) {
+    await send(leader, "copy-photo", { set, id }, 404);
+    pages.push((await send(band, "copy-photo", { set, id })).id);
+  }
+  const songData = {
+    set,
+    song,
+    title: "Morning song",
+    description: "choir only",
+    source: lib,
+    listeningUrl: version.listeningUrl,
+    pages,
+  };
+  await send(band, "add-song", songData);
+  const newLink = "/setlists/" + set + "/songs/" + song;
+  const html = await (await get(stranger, newLink)).text();
+  assert.ok(html.includes("choir only") && html.includes(version.label));
+  assert.equal((await get(band, "/api/sheet/" + pages[0])).status, 307);
+  assert.equal((await get(leader, "/api/sheet/" + pages[0])).status, 404);
+  assert.equal((await get(guest, "/api/sheet/" + origPage)).status, 404);
+  assert.equal(
+    (await get(guest, "/api/sheet/" + item.charts[0].pages[0])).status,
+    307,
+  );
+  await send(stranger, "edit-song", songData, 403);
+  await send(stranger, "comment", { set, song, id: uid(), body: "Choir note" });
+  const [audio] = await sql(
+    `insert into otos.recordings(id,song,owner,object_key,mime,size,checksum,verified)
+ values(gen_random_uuid(),$1,$2,$3,'audio/ogg',100,'fake',true) returning id`,
+    [song, u.id, "audio/" + seed],
+  );
+  assert.equal((await get(stranger, "/api/recording/" + audio.id)).status, 307);
+  assert.equal(
+    (await get(leader, "/api/recording/" + audio.id + "?review=1")).status,
+    404,
+  );
+  assert.equal((await get(guest, "/api/recording/" + audio.id)).status, 401);
+  console.log(
+    "Private charts, drafts, recordings and version combinations passed",
+  );
+  const [singer] = await sql('select id from otos."user" where email=$1', [
+    seed + "drummer@example.test",
+  ]);
+  await send(leader, "remove-team", { team, member: singer.id });
+  assert.equal((await get(stranger, "/api/recording/" + audio.id)).status, 404);
+  await send(
+    stranger,
+    "comment",
+    { set, song, id: uid(), body: "forbidden" },
+    404,
+  );
+  await send(stranger, "prepare-audio", { id: uid(), song }, 404);
+  await send(band, "edit-song", {
+    ...songData,
+    pages: [...pages].reverse(),
+    listeningUrl: "https://example.org/private",
+  });
+  assert.deepEqual(
+    (
+      await sql("select id from otos.pages where song=$1 order by position", [
+        song,
+      ])
+    ).map((p) => p.id),
+    [...pages].reverse(),
+  );
+  assert.deepEqual(
+    (await (await get(guest, "/api/library?q=Morning")).json())[0],
+    updated,
+  );
+  console.log("Revocation, saved order, immutable shared library passed");
+  const independent = uid();
+  await send(band, "add-song", {
+    set,
+    song: independent,
+    title: "Second " + seed,
+    pages: [],
+    listeningUrl: "https://example.org/test",
+  });
+  await send(band, "edit-song", {
+    set,
+    song: independent,
+    title: "Private " + seed,
+    pages: [],
+    listeningUrl: "https://example.org/dated",
+  });
+  const saved = await (await get(guest, "/api/library?q=" + seed)).json();
+  assert.equal(saved[0].title, "Second " + seed);
+  assert.equal(saved[0].links[0].url, "https://example.org/test");
+  const legacy = user(),
+    email = seed + "legacy@example.test";
+  await sql(`insert into otos."user"(id,name,email) values($1,$1,$2)`, [
+    seed,
+    seed + "@members.otos.invalid",
+  ]);
+  await sql(
+    `insert into otos.account(id,"accountId","userId","providerId",password,"createdAt","updatedAt")
+ select gen_random_uuid(),$1,$1,'credential',password,now(),now() from otos.account limit 1`,
+    [seed],
+  );
+  await send(legacy, "sign-in", { username: seed, password: password });
+  await send(legacy, "send-link-code", { email, password: "wrong" }, 403);
+  await send(legacy, "send-link-code", { email, password: password });
+  await send(legacy, "link-email", { email, otp: codes.pop() });
+  await send(legacy, "sign-out");
+  await send(legacy, "sign-in", { username: seed, password: password }, 401);
+  await send(legacy, "send-code", { email });
+  await send(legacy, "check-code", { email, otp: codes.pop() });
+  assert.equal(
+    (await sql('select id from otos."user" where email=$1', [email]))[0].id,
+    seed,
+  );
+  console.log("First use and existing account upgrade passed");
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.OKOS_TEST_CHROMIUM,
+  });
+  const ctx = await browser.newContext({
+    baseURL: base,
+    viewport: { width: 390, height: 844 },
+  });
+  const png = await sharp({
+    create: { width: 320, height: 480, channels: 3, background: "white" },
+  })
+    .png()
+    .toBuffer();
+  // Stand in for S3 on loopback. The application still checks dimensions and checksum.
+  storage = httpServer((req, res) => {
+    if (req.method === "POST") {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(204);
+        res.end();
+      });
+    } else {
+      res.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": png.length,
+      });
+      res.end(png);
+    }
+  });
+  await new Promise((r) => storage.listen(3251, "127.0.0.1", r));
+  await ctx.route("**/*", (r) => {
+    const url = new URL(r.request().url());
+    if (url.pathname.startsWith("/api/sheet/"))
+      return r.fulfill({ contentType: "image/png", body: png });
+    return [base, "http://127.0.0.1:3251"].includes(url.origin)
+      ? r.continue()
+      : r.abort();
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", (e) => console.log("Browser error", e.name));
+  const checkWidth = async (label) => {
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        label + " overflow " + width,
+      );
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+  };
+  await page.goto(link);
+  await page.getByText("Sign in to open this setlist").waitFor();
+  await checkWidth("guest");
+  await page.getByRole("button", { name: "Sign in or join" }).click();
+  await page.getByRole("button", { name: "Use an existing username" }).click();
+  await page.getByLabel("Username", { exact: true }).fill("admin");
+  await page.getByLabel("Current password").fill(password);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await page.getByText("Synthetic Service 1").first().waitFor();
+  await page.goto(originalUrl);
+  await page.getByText("Private cue").first().waitFor();
+  await page.goto("/");
+  await checkWidth("home");
+  await page.goto("/teams?team=" + team);
+  await page
+    .getByText("Choir " + seed)
+    .first()
+    .waitFor();
+  await checkWidth("teams");
+  await page.goto("/songs/" + lib);
+  await checkWidth("versions");
+  await page.goto(
+    "/setlists/" +
+      (
+        await sql(
+          "select id from otos.setlists where title='Synthetic Service 2'",
+        )
+      )[0].id +
+      "/add",
+  );
+  await page.getByLabel("Song title").fill("Morning");
+  await page.getByRole("button", { name: /Morning song/ }).click();
+  await page.getByLabel("Music version").selectOption(added.link);
+  await page.getByLabel("Chart version").selectOption(added.chart);
+  await checkWidth("editor");
+  await page.getByRole("button", { name: "Save song", exact: true }).click();
+  await page.getByRole("heading", { name: "Synthetic Service 2" }).waitFor();
+  await page.locator("a.songLink").filter({ hasText: version.label }).click();
+  await page.locator("a[href='" + version.listeningUrl + "']").waitFor();
+  assert.equal(await page.locator('img[src^="/api/sheet/"]').count(), 1);
+  await page.goto(originalUrl);
+  assert.equal(await page.locator('img[src^="/api/sheet/"]').count(), 2);
+  await page.locator('a[href="https://example.org/studio"]').waitFor();
+  console.log(
+    "Mobile guest → login, original and reused song, editor and responsive layouts passed",
+  );
+  await page.goto("/songs/" + lib + "/versions");
+  await page.getByLabel("Version name").fill("Piano in D");
+  await page
+    .getByLabel("Choose photos")
+    .setInputFiles({ name: "score.png", mimeType: "image/png", buffer: png });
+  await page.getByRole("button", { name: "Publish version" }).click();
+  await page.getByLabel("Chart version").waitFor({ timeout: 15000 });
+  assert.ok(
+    (await page.locator("select option:checked").allTextContents()).some((x) =>
+      x.includes("Piano in D"),
+    ),
+  );
+  const catalog = await (await get(guest, "/api/library?id=" + lib)).json();
+  assert.equal(catalog.links.length, 2);
+  assert.equal(catalog.charts.length, 3);
+  assert.equal(catalog.charts.at(-1).pages.length, 1);
+  console.log(
+    "Chart-only publication and version selection passed using local storage fixture",
+  );
+  await ctx.clearCookies();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in or join" }).click();
+  await page
+    .getByLabel("Email", { exact: true })
+    .fill(seed + "keys@example.test");
+  await page.getByRole("button", { name: "Send code" }).click();
+  await page.getByLabel("Six-digit code").waitFor();
+  await page.getByLabel("Six-digit code").fill(codes.pop());
+  await page.getByLabel("Name For new accounts").fill("Keys");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Create a team" }).click();
+  await page.getByLabel("Team name").fill("Evening band");
+  await page.getByRole("button", { name: "Create team" }).click();
+  await page.getByRole("button", { name: "New setlist" }).waitFor();
+  console.log("Email registration and first team creation passed on mobile");
+} finally {
+  await browser?.close();
+  smtp.close();
+  storage?.close();
+  server?.close();
+  await app?.close();
+  await db.end();
+}

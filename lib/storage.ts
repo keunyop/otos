@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import {
   S3Client,
-  CopyObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
@@ -12,6 +11,7 @@ import { getVercelOidcToken } from "@vercel/oidc";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { pool, rows, need, uuid, Problem } from "./db";
+import { requireSet } from "./teams";
 import { imageTypes, imageHelp, MAX_BYTES } from "./types";
 export const Bucket = "otos-images-278912422914-us-west-2-an";
 export const s3 = new S3Client({
@@ -40,10 +40,11 @@ type Upload = {
 };
 export async function prepare(
   owner: string,
-  set: string,
+  set: string | null,
   mime: unknown,
   size: unknown,
   checksum: unknown,
+  library: string | null = null,
 ) {
   need(
     typeof mime === "string" &&
@@ -60,11 +61,17 @@ export async function prepare(
     400,
     "Please select the photo again.",
   );
-  need(
-    (await rows("select id from otos.setlists where id=$1", [set])).length,
-    404,
-    "This setlist is unavailable.",
-  );
+  if (set) await requireSet(set, owner);
+  else
+    need(
+      (
+        await rows("select id from otos.library_songs where id=$1", [
+          uuid(library),
+        ])
+      ).length,
+      404,
+      "This library song is unavailable.",
+    );
   const id = randomUUID(),
     Key = "otos/sheets/" + id;
   const grant = await createPresignedPost(s3, {
@@ -79,14 +86,15 @@ export async function prepare(
     Conditions: [["content-length-range", size, size]],
   });
   await pool.query(
-    "insert into otos.uploads(id,setlist,owner,object_key,mime,size,checksum) values($1,$2,$3,$4,$5,$6,$7)",
-    [id, set, owner, Key, mime, size, checksum],
+    "insert into otos.uploads(id,setlist,owner,object_key,mime,size,checksum,library_draft) values($1,$2,$3,$4,$5,$6,$7,$8)",
+    [id, set, owner, Key, mime, size, checksum, library],
   );
   return { id, ...grant };
 }
 export async function verify(owner: string, id: string) {
   const [u] = await rows<Upload>(
-    "select * from otos.uploads where id=$1 and owner=$2",
+    `select * from otos.uploads u where id=$1 and owner=$2 and
+     (library_draft is not null or exists(select 1 from otos.member_sets where id=u.setlist and member=$2))`,
     [uuid(id), owner],
   );
   need(u, 404, "This upload has expired. Choose the photo again.");
@@ -135,10 +143,13 @@ export async function verify(owner: string, id: string) {
     );
   }
 }
-export async function readPage(id: string) {
+export async function readPage(id: string, user?: string) {
   const [u] = await rows<Upload>(
-    "select u.object_key,u.mime from otos.uploads u join otos.pages p on p.id=u.id where u.id=$1 and u.verified union all select object_key,mime from otos.library_pages where id=$1 limit 1",
-    [uuid(id)],
+    `select u.object_key,u.mime from otos.uploads u join otos.pages p on p.id=u.id
+     join otos.member_sets ms on ms.id=u.setlist and ms.member=$2
+     where u.id=$1 and u.verified
+     union all select object_key,mime from otos.library_pages where id=$1 limit 1`,
+    [uuid(id), user ?? null],
   );
   need(u, 404, "This page is unavailable.");
   return getSignedUrl(
@@ -152,28 +163,18 @@ export async function readPage(id: string) {
   );
 }
 export async function copyPage(owner: string, set: string, source: string) {
-  const id = randomUUID(),
-    key = "otos/sheets/" + id;
-  const result = await rows<{ original: string }>(
-    `with source as (select object_key,mime,size,checksum,width,height from otos.library_pages where id=$1),
- reserved as (insert into otos.uploads(id,setlist,owner,object_key,mime,size,checksum,width,height) select $2,$3,$4,$5,mime,size,checksum,width,height from source returning id)
- select object_key as original from source,reserved`,
-    [uuid(source), id, set, owner, key],
+  const result = await rows<{ id: string }>(
+    `insert into otos.uploads(setlist,owner,object_key,mime,size,checksum,width,height,verified)
+     select $2,$3,object_key,mime,size,checksum,width,height,true from otos.library_pages
+     where id=$1 and exists(select 1 from otos.member_sets where id=$2 and member=$3) returning id`,
+    [uuid(source), set, owner],
   );
   need(
     result.length,
     404,
     "The selected sheet is unavailable. Search for the song again.",
   );
-  await s3.send(
-    new CopyObjectCommand({
-      Bucket,
-      Key: key,
-      CopySource: Bucket + "/" + result[0].original,
-    }),
-  );
-  await pool.query("update otos.uploads set verified=true where id=$1", [id]);
-  return { id };
+  return result[0];
 }
 export async function cleanStorage() {
   await pool.query(

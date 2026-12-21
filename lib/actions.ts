@@ -1,4 +1,4 @@
-import { likeLibrarySong } from "./library";
+import { addVersion, likeLibrarySong, publishVersions } from "./library";
 import { listeningUrl } from "./listening";
 import { transaction, need, uuid, field } from "./db";
 import { MAX_PAGES } from "./types";
@@ -7,15 +7,33 @@ export type Input = Record<string, unknown>;
 export async function mutate(action: string, b: Input, user: string) {
   if (action === "library-like")
     return likeLibrarySong(uuid(b.id), user, b.liked);
-  const set = uuid(b.set);
-  if (action === "copy-photo") return copyPage(user, set, uuid(b.id));
-  if (action === "prepare-photo")
-    return prepare(user, set, b.mime, b.size, b.checksum);
+  if (action === "add-version") return addVersion(b, user);
+  if (action === "prepare-version-photo")
+    return prepare(user, null, b.mime, b.size, b.checksum, uuid(b.library));
   if (action === "verify-photo") {
     await verify(user, uuid(b.id));
     return {};
   }
+  const set = uuid(b.set);
+  if (action === "copy-photo") return copyPage(user, set, uuid(b.id));
+  if (action === "prepare-photo")
+    return prepare(user, set, b.mime, b.size, b.checksum);
   return transaction(async (c) => {
+    const list =
+      action === "create-setlist"
+        ? null
+        : (
+            await c.query(
+              `select s.owner,t.owner team_owner from otos.setlists s
+         join otos.teams t on t.id=s.team_id
+         join otos.team_members m on m.team_id=t.id and m.member=$2
+         where s.id=$1 for update of s for share of t,m`,
+              [set, user],
+            )
+          ).rows[0];
+    if (action !== "create-setlist")
+      need(list, 404, "This setlist is unavailable.");
+    const managesSet = list?.owner === user || list?.team_owner === user;
     if (action === "create-setlist" || action === "edit-setlist") {
       const title = field(b.title, 160),
         date = field(b.date, 10);
@@ -27,42 +45,50 @@ export async function mutate(action: string, b: Input, user: string) {
         "Choose a valid service date.",
       );
       if (action === "create-setlist") {
+        const team = uuid(b.team);
+        need(
+          (
+            await c.query(
+              "select 1 from otos.team_members where team_id=$1 and member=$2 for share",
+              [team, user],
+            )
+          ).rowCount,
+          403,
+          "Join this team to create a setlist.",
+        );
         await c.query(
-          "insert into otos.setlists(id,owner,title,service_date) values($1,$2,$3,$4) on conflict(id) do nothing",
-          [set, user, title, date],
+          "insert into otos.setlists(id,owner,title,service_date,team_id) values($1,$2,$3,$4,$5) on conflict(id) do nothing",
+          [set, user, title, date, team],
         );
         need(
           (
             await c.query(
-              "select id from otos.setlists where id=$1 and owner=$2",
-              [set, user],
+              "select id from otos.setlists where id=$1 and owner=$2 and team_id=$3",
+              [set, user, team],
             )
           ).rowCount,
           409,
           "Please start a new setlist.",
         );
-      } else
+      } else {
         need(
-          (
-            await c.query(
-              "update otos.setlists set title=$3,service_date=$4 where id=$1 and owner=$2",
-              [set, user, title, date],
-            )
-          ).rowCount,
+          managesSet,
           403,
-          "Only the setlist creator can edit it.",
+          "Ask the setlist creator or team owner to edit it.",
         );
+        await c.query(
+          "update otos.setlists set title=$2,service_date=$3 where id=$1",
+          [set, title, date],
+        );
+      }
       return { id: set };
     }
-    const list = (
-      await c.query("select owner from otos.setlists where id=$1 for update", [
-        set,
-      ])
-    ).rows[0];
-    need(list, 404, "This setlist is unavailable.");
-    const managesSet = list.owner === user;
     if (action === "delete-setlist" || action === "move-song") {
-      need(managesSet, 403, "Only the setlist creator can do that.");
+      need(
+        managesSet,
+        403,
+        "Ask the setlist creator or team owner to do that.",
+      );
       if (action === "delete-setlist")
         await c.query("delete from otos.setlists where id=$1", [set]);
       else {
@@ -128,27 +154,59 @@ export async function mutate(action: string, b: Input, user: string) {
         400,
         "A photo is not ready. Retry the upload.",
       );
+      let library = song?.library_id ?? (b.source ? uuid(b.source) : null);
+      let linkId = null,
+        chartId = null;
+      if (!library) {
+        library = (
+          await c.query(
+            "insert into otos.library_songs(id,title) values(gen_random_uuid(),$1) returning id",
+            [title],
+          )
+        ).rows[0].id;
+        const original = await publishVersions(
+          c,
+          library,
+          url,
+          pages,
+          "Original",
+        );
+        linkId = original.link;
+        chartId = original.chart;
+      } else {
+        need(
+          (
+            await c.query("select 1 from otos.library_songs where id=$1", [
+              library,
+            ])
+          ).rowCount,
+          404,
+          "Choose an available library song.",
+        );
+        // Only label an exact match. A changed link or page order is private to the date.
+        const versions = (
+          await c.query(
+            `select (select id from otos.library_links where library_id=$1 and url=$2) link,
+            (select ch.id from otos.library_charts ch where ch.library_id=$1 and
+              array(select object_key from otos.library_pages where chart_id=ch.id order by position) =
+              array(select u.object_key from unnest($3::uuid[]) with ordinality p(id,n)
+                join otos.uploads u on u.id=p.id order by p.n) limit 1) chart`,
+            [library, url, pages],
+          )
+        ).rows[0];
+        linkId = versions.link;
+        chartId = versions.chart;
+      }
       if (!song)
         await c.query(
-          "insert into otos.songs(id,setlist,owner,title,description,listening_url,library_id,position) select $1,$2,$3,$4,$5,$6,coalesce($7::uuid,$1),coalesce(max(position),0)+1 from otos.songs where setlist=$2",
-          [
-            id,
-            set,
-            user,
-            title,
-            description,
-            url,
-            b.source ? uuid(b.source) : null,
-          ],
+          `insert into otos.songs(id,setlist,owner,title,description,listening_url,library_id,link_id,chart_id,position)
+           select $1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce(max(position),0)+1 from otos.songs where setlist=$2`,
+          [id, set, user, title, description, url, library, linkId, chartId],
         );
       else {
         await c.query(
-          "update otos.songs set title=$2,description=$3,listening_url=case when $5 then $4 else listening_url end where id=$1",
-          [id, title, description, url, b.listeningUrl !== undefined],
-        );
-        await c.query(
-          "delete from otos.library_pages where library_id=$1 and not(id=any($2::uuid[]))",
-          [id, pages],
+          "update otos.songs set title=$2,description=$3,listening_url=$4,link_id=$5,chart_id=$6 where id=$1",
+          [id, title, description, url, linkId, chartId],
         );
         await c.query(
           "delete from otos.uploads where id in(select id from otos.pages where song=$1) and not(id=any($2::uuid[]))",

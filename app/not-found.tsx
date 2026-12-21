@@ -3,7 +3,7 @@ export default function NotFound() {
   return (
     <main>
       <h1>Page unavailable</h1>
-      <p>This song or setlist may have been removed.</p>
+      <p>Check the link or ask the team owner for access.</p>
       <Link className="primary" href="/">
         Back to setlists
       </Link>

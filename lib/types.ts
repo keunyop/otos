@@ -1,5 +1,10 @@
-export type Member = { id: string; name: string };
+export type Member = { id: string; name: string; email: string | null };
+export type Team = { id: string; name: string; owner: string };
+export type Teammate = { id: string; name: string };
 export type Setlist = {
+  team_id: string;
+  team_name: string;
+  team_owner: string;
   id: string;
   title: string;
   date: string;
@@ -8,6 +13,10 @@ export type Setlist = {
 };
 export type Song = {
   library_id: string;
+  link_id: string | null;
+  chart_id: string | null;
+  link_label: string | null;
+  chart_label: string | null;
   id: string;
   title: string;
   description: string;

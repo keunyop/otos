@@ -1,4 +1,5 @@
 "use client";
+import { VersionChoices } from "./versions";
 import { SongMatches } from "./song-matches";
 import { DeleteButton } from "./set-actions";
 import type { LibrarySong } from "@/lib/library";
@@ -55,7 +56,15 @@ async function send(url: string, fields: Record<string, string>, file: File) {
     signal: AbortSignal.timeout(150000),
   });
 }
-export function Editor({ list, song }: { list: Setlist; song?: Song }) {
+type EditorProps =
+  | {
+      list: Setlist;
+      song?: Song;
+      catalog?: LibrarySong | null;
+      library?: never;
+    }
+  | { library: LibrarySong; list?: never; song?: never; catalog?: never };
+export function Editor({ list, song, catalog, library }: EditorProps) {
   const router = useRouter(),
     { run } = useSession();
   const [photos, setPhotos] = useState<Photo[]>(
@@ -71,35 +80,79 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
     [state, setState] = useState("");
   const formRef = useRef<HTMLFormElement>(null),
     [query, setQuery] = useState(""),
-    [source, setSource] = useState<LibrarySong | null>(null),
+    [source, setSource] = useState<LibrarySong | null>(catalog ?? null),
+    [linkId, setLinkId] = useState(song?.link_id ?? ""),
+    [chartId, setChartId] = useState(song?.chart_id ?? ""),
     [saved, setSaved] = useState("");
-  function choose(item: LibrarySong) {
-    if (
-      photos.filter((p) => !p.sourcePage).length + item.pages.length >
-      MAX_PAGES
-    ) {
+  // A version can be published in a second tab while this date is being edited.
+  const sourceId = source?.id;
+  useEffect(() => {
+    if (!sourceId) return;
+    const controller = new AbortController();
+    async function refreshChoices() {
+      try {
+        const response = await fetch("/api/library?id=" + sourceId, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const item: LibrarySong = await response.json();
+        if (!controller.signal.aborted)
+          setSource((current) => (current?.id === item.id ? item : current));
+      } catch {
+        // Keep the existing selection when offline.
+      }
+    }
+    window.addEventListener("focus", refreshChoices);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refreshChoices);
+    };
+  }, [sourceId]);
+  function chooseLink(item: LibrarySong, id: string) {
+    setLinkId(id);
+    const input = formRef.current!.elements.namedItem(
+      "listeningUrl",
+    ) as HTMLInputElement;
+    input.value = item.links.find((link) => link.id === id)?.url ?? "";
+  }
+  function chooseChart(item: LibrarySong, id: string) {
+    const pages = item.charts.find((c) => c.id === id)?.pages ?? [];
+    const personal = photos.filter((p) => p.file);
+    if (personal.length + pages.length > MAX_PAGES) {
       setError("Remove some photos first. A song can have up to 16 pages.");
-      return;
+      return false;
     }
+    if (
+      song &&
+      photos.length &&
+      !window.confirm(
+        "Replace the saved pages for this date? You can still go back without saving.",
+      )
+    )
+      return false;
     setError("");
-    const form = formRef.current!;
-    for (const [key, value] of Object.entries({
-      title: item.title,
-      listeningUrl: item.listening_url ?? "",
-    })) {
-      (form.elements.namedItem(key) as HTMLInputElement).value = value;
-    }
-    setQuery("");
-    setSource(item);
-    setPhotos((prev) => [
-      ...item.pages.map((id) => ({
-        key: id,
-        sourcePage: id,
-        src: "/api/sheet/" + id,
+    setChartId(personal.length ? "" : id);
+    setPhotos([
+      ...pages.map((page) => ({
+        key: page,
+        sourcePage: page,
+        src: "/api/sheet/" + page,
         ready: false,
       })),
-      ...prev.filter((p) => !p.sourcePage),
+      ...personal,
     ]);
+    return true;
+  }
+  function choose(item: LibrarySong) {
+    if (!chooseChart(item, item.charts[0]?.id ?? "")) return;
+    const title = formRef.current!.elements.namedItem(
+      "title",
+    ) as HTMLInputElement;
+    title.value = item.title;
+    chooseLink(item, item.links[0]?.id ?? "");
+    setQuery("");
+    setSource(item);
   }
   const active = useRef(false),
     songId = useRef(song?.id),
@@ -142,9 +195,11 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
         ready: false,
       });
     }
+    if (add.length) setChartId("");
     setPhotos((current) => [...current, ...add]);
   }
   function move(index: number, direction: number) {
+    setChartId("");
     setPhotos((current) => {
       const next = current.slice();
       [next[index], next[index + direction]] = [
@@ -158,7 +213,7 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
     if (p.ready) return p.id!;
     try {
       update(p.key, { failure: "", stage: "Uploading…" });
-      if (p.sourcePage) {
+      if (p.sourcePage && list) {
         const copy = await action("copy-photo", {
           set: list.id,
           id: p.sourcePage,
@@ -172,15 +227,19 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
           await file.arrayBuffer(),
         );
       const checksum = btoa(String.fromCharCode(...new Uint8Array(digest)));
-      const grant = await action("prepare-photo", {
-        set: list.id,
-        mime: file.type,
-        size: file.size,
-        checksum,
-      });
+      const grant = await action(
+        library ? "prepare-version-photo" : "prepare-photo",
+        {
+          set: list?.id,
+          library: library?.id,
+          mime: file.type,
+          size: file.size,
+          checksum,
+        },
+      );
       await send(grant.url, grant.fields, file);
       update(p.key, { stage: "Checking photo…" });
-      await action("verify-photo", { set: list.id, id: grant.id });
+      await action("verify-photo", { id: grant.id });
       update(p.key, { ready: true, id: grant.id, stage: undefined });
       return grant.id as string;
     } catch (e) {
@@ -200,6 +259,8 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
     setError("");
     setSaved("");
     try {
+      if (library && !listeningUrl.trim() && !photos.length)
+        throw new Error("Add a listening link, a chart or both.");
       const ids: string[] = [];
       let failed = false;
       for (let i = 0; i < photos.length; i++) {
@@ -214,6 +275,20 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
         throw new Error(
           "Your song is still here. Retry the marked photos, then save.",
         );
+      if (library) {
+        const version = await action("add-version", {
+          library: library.id,
+          label: title,
+          listeningUrl,
+          pages: ids,
+        });
+        const query = new URLSearchParams();
+        if (version.link) query.set("link", version.link);
+        if (version.chart) query.set("chart", version.chart);
+        router.replace("/songs/" + library.id + "?" + query);
+        router.refresh();
+        return;
+      }
       songId.current ??= crypto.randomUUID();
       setState("Saving song…");
       await action(song ? "edit-song" : "add-song", {
@@ -283,12 +358,15 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
   }
   return (
     <main className="narrow">
-      <Link className="back" href={"/setlists/" + list.id}>
+      <Link
+        className="back"
+        href={library ? "/songs/" + library.id : "/setlists/" + list.id}
+      >
         <ChevronLeft />
-        <span>{list.title}</span>
+        <span>{library?.title ?? list?.title}</span>
       </Link>
-      <h1>{song ? "Edit song" : "Add song"}</h1>
-      {saved && (
+      <h1>{library ? "Add version" : song ? "Edit song" : "Add song"}</h1>
+      {saved && list && (
         <p className="savedSong" role="status">
           <Check size={18} /> Added “{saved}”
           <Link href={"/setlists/" + list.id}>View setlist</Link>
@@ -296,65 +374,109 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
       )}
       <form ref={formRef} onSubmit={submit} className="songForm">
         <fieldset disabled={busy}>
-          <label>
-            Song title
-            <input
-              required
-              maxLength={160}
-              name="title"
-              aria-describedby="song-help"
-              placeholder={song ? undefined : "Search or enter a song title"}
-              onChange={(e) => {
-                setQuery(e.currentTarget.value);
-                setSaved("");
-              }}
-              defaultValue={song?.title ?? ""}
-              autoComplete="off"
-            />
-          </label>
-          <small id="song-help">
-            {song
-              ? song.library_id === song.id
-                ? "Changes to the title, link and sheets also update the library."
-                : "Changes apply to this setlist only."
-              : source
-                ? "You can customize this copy for your setlist."
-                : "Select a library match to reuse its link and sheets, or save a new song."}
-          </small>
-          {source && (
-            <div className="selectedSong">
-              <strong>From library · {source.title}</strong>
-              <button
-                type="button"
-                className="textBtn"
-                onClick={() => {
-                  const link = formRef.current?.querySelector<HTMLInputElement>(
-                    'input[name="listeningUrl"]',
-                  );
-                  if (link && link.value === source.listening_url)
-                    link.value = "";
-                  setSource(null);
-                  setPhotos((current) => current.filter((p) => !p.sourcePage));
-                  setQuery(
-                    formRef.current?.querySelector("input")?.value ?? "",
-                  );
-                }}
-              >
-                Remove
-              </button>
-            </div>
+          {library ? (
+            <>
+              <p>
+                Add a listening link, a chart or both to{" "}
+                <strong>{library.title}</strong>. Anyone browsing the library
+                can use them. Existing setlists stay the same.
+              </p>
+              <label>
+                Version name
+                <input
+                  name="title"
+                  required
+                  maxLength={80}
+                  placeholder="Acoustic · Key of G"
+                />
+              </label>
+              <small>
+                Use the artist, key or arrangement to help bands choose.
+              </small>
+            </>
+          ) : (
+            <>
+              <label>
+                Song title
+                <input
+                  required
+                  maxLength={160}
+                  name="title"
+                  aria-describedby="song-help"
+                  placeholder={
+                    song ? undefined : "Search or enter a song title"
+                  }
+                  onChange={(e) => {
+                    setQuery(e.currentTarget.value);
+                    setSaved("");
+                  }}
+                  defaultValue={song?.title ?? ""}
+                  autoComplete="off"
+                />
+              </label>
+              <small id="song-help">
+                {song || source
+                  ? "Your edits apply only to this setlist."
+                  : "Choose a match, or save a new song to share its title, link and sheets in the public library. Band notes stay private."}
+              </small>
+              {source && (
+                <>
+                  <div className="selectedSong">
+                    <strong>From library · {source.title}</strong>
+                    {!song && (
+                      <button
+                        type="button"
+                        className="textBtn"
+                        onClick={() => {
+                          chooseLink(source, "");
+                          setChartId("");
+                          setSource(null);
+                          setPhotos((current) =>
+                            current.filter((p) => !p.sourcePage),
+                          );
+                          setQuery(
+                            formRef.current?.querySelector("input")?.value ??
+                              "",
+                          );
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <VersionChoices
+                    editor
+                    song={source}
+                    link={linkId}
+                    chart={chartId}
+                    onLink={(id) => chooseLink(source, id)}
+                    onChart={(id) => chooseChart(source, id)}
+                  />
+                  <Link
+                    className="textBtn"
+                    href={"/songs/" + source.id + "/versions"}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Add a shared version ↗
+                  </Link>
+                </>
+              )}
+              {!song && !source && (
+                <SongMatches query={query} choose={choose} />
+              )}
+              <label>
+                Band notes <em>Optional</em>
+                <textarea
+                  rows={2}
+                  maxLength={4000}
+                  name="description"
+                  placeholder="Key, tempo, intro or transition cues…"
+                  defaultValue={song?.description ?? ""}
+                />
+              </label>
+            </>
           )}
-          {!song && !source && <SongMatches query={query} choose={choose} />}
-          <label>
-            Band notes <em>Optional</em>
-            <textarea
-              rows={2}
-              maxLength={4000}
-              name="description"
-              placeholder="Key, tempo, intro or transition cues…"
-              defaultValue={song?.description ?? ""}
-            />
-          </label>
           <label id="listening-link">
             Listening link <em>Optional</em>
             <input
@@ -362,6 +484,7 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
               name="listeningUrl"
               placeholder="https://…"
               maxLength={2048}
+              onChange={() => setLinkId("")}
               defaultValue={song?.listening_url ?? ""}
             />
           </label>
@@ -435,9 +558,10 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
                   className="icon"
                   disabled={busy}
                   aria-label={"Remove page " + (i + 1)}
-                  onClick={() =>
-                    setPhotos(photos.filter((q) => q.key !== p.key))
-                  }
+                  onClick={() => {
+                    setChartId("");
+                    setPhotos(photos.filter((q) => q.key !== p.key));
+                  }}
                 >
                   <X />
                 </button>
@@ -463,9 +587,13 @@ export function Editor({ list, song }: { list: Setlist; song?: Song }) {
         <div className="saveBar">
           <button className="primary wide" disabled={busy}>
             <Check />
-            {busy ? state || "Working…" : "Save song"}
+            {busy
+              ? state || "Working…"
+              : library
+                ? "Publish version"
+                : "Save song"}
           </button>
-          {!song && (
+          {!song && !library && (
             <button className="outline wide" value="another" disabled={busy}>
               Save &amp; add another
             </button>

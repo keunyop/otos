@@ -29,8 +29,9 @@ export default async function Library({
               <div>
                 <strong>{s.title}</strong>
                 <SongMeta
-                  pages={s.pages.length}
-                  audio={!!s.listening_url}
+                  pages={0}
+                  audio={!!s.links.length}
+                  versions={{ links: s.links.length, charts: s.charts.length }}
                   likes={s.likes}
                 />
               </div>

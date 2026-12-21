@@ -4,21 +4,29 @@ export function SongMeta({
   pages,
   audio,
   likes,
+  versions,
 }: {
   pages: number;
   audio: boolean;
   likes: number;
+  versions?: { links: number; charts: number };
 }) {
   return (
     <small className="songMeta">
       <span>
         <Files />
-        {pages ? pages + (pages === 1 ? " page" : " pages") : "No sheets"}
+        {versions
+          ? versions.charts + (versions.charts === 1 ? " chart" : " charts")
+          : pages
+            ? pages + (pages === 1 ? " page" : " pages")
+            : "No sheets"}
       </span>
       {audio && (
         <span>
           <Headphones />
-          Audio
+          {versions
+            ? versions.links + (versions.links === 1 ? " link" : " links")
+            : "Audio"}
         </span>
       )}
       {!!likes && (
