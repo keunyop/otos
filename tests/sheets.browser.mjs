@@ -121,7 +121,7 @@ test("reader and sheet printing", async (t) => {
   ).toBeVisible();
   await page.goto("/songs/" + id);
   await button("Print sheets").click();
-  await expect(page.locator("main").getByRole("alert")).toContainText(
+  await expect(page.locator("main .printError[role=alert]")).toContainText(
     "Couldn’t load",
   );
   assert.deepEqual(await page.evaluate(() => window.prints), []);
