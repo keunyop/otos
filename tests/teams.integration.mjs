@@ -441,6 +441,33 @@ try {
     .getByRole("button", { name: "Sign in", exact: true })
     .click();
   await page.getByText("Synthetic Service 1").first().waitFor();
+  // Only the signed-in team can render the combined print job.
+  await page.evaluate(() => {
+    window.print = () => {
+      window.printed = Array.from(
+        document.querySelectorAll("body > .printSheets img"),
+        (img) =>
+          img.complete && img.naturalWidth
+            ? img.getAttribute("src")
+            : "unloaded",
+      );
+    };
+  });
+  await page.getByRole("button", { name: "Print all sheets" }).click();
+  await page.waitForFunction(() => window.printed);
+  const expectedPrint = await sql(
+    "select p.id from otos.pages p join otos.songs s on s.id=p.song where s.setlist=$1 order by s.position,p.position",
+    [origin.id],
+  );
+  assert.deepEqual(
+    await page.evaluate(() => window.printed),
+    expectedPrint.map((p) => "/api/sheet/" + p.id),
+  );
+  const printPDF = await page.pdf({ format: "Letter" });
+  assert.equal(
+    printPDF.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length,
+    expectedPrint.length,
+  );
   await page.goto(originalUrl);
   await page.getByText("Private cue").first().waitFor();
   await page.goto("/");

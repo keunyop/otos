@@ -13,6 +13,15 @@ export const origin = () =>
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL
     : "http://localhost:3000");
+const sender = () => process.env.OTOS_SMTP_FROM || process.env.OTOS_SMTP_USER;
+export function emailReady() {
+  return Boolean(
+    process.env.OTOS_SMTP_HOST &&
+      sender() &&
+      (process.env.OTOS_SMTP_HOST === "127.0.0.1" ||
+        (process.env.OTOS_SMTP_USER && process.env.OTOS_SMTP_PASSWORD)),
+  );
+}
 let singleton: ReturnType<typeof makeAuth> | undefined;
 function makeAuth() {
   const db = new Kysely<Record<string, never>>({
@@ -21,6 +30,10 @@ function makeAuth() {
   return betterAuth({
     appName: "okos",
     baseURL: origin(),
+    trustedOrigins:
+      process.env.VERCEL_ENV === "production"
+        ? ["https://okos-khaki.vercel.app", "https://otos-khaki.vercel.app"]
+        : [],
     secret: process.env.BETTER_AUTH_SECRET,
     database: { db, type: "postgres" },
     user: {
@@ -53,14 +66,17 @@ function makeAuth() {
             auth: process.env.OTOS_SMTP_USER
               ? {
                   user: process.env.OTOS_SMTP_USER,
-                  pass: process.env.OTOS_SMTP_PASSWORD,
+                  pass:
+                    host === "smtp.gmail.com"
+                      ? process.env.OTOS_SMTP_PASSWORD?.replace(/\s/g, "")
+                      : process.env.OTOS_SMTP_PASSWORD,
                 }
               : undefined,
             connectionTimeout: 10000,
             socketTimeout: 15000,
           });
           await mail.sendMail({
-            from: process.env.OTOS_SMTP_FROM,
+            from: sender(),
             to: email,
             subject: "Your okos verification code",
             text:

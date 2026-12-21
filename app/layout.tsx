@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { member, origin } from "@/lib/auth";
+import { emailReady, member, origin } from "@/lib/auth";
 import { Shell } from "@/components/session";
 import "./style.css";
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export default async function Layout({
         <a href="#content" className="skip">
           Skip to content
         </a>
-        <Shell user={await member()}>
+        <Shell user={await member()} emailEnabled={emailReady()}>
           <div id="content">{children}</div>
         </Shell>
       </body>

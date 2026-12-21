@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { auth, limitAuth, member } from "./auth";
+import { auth, emailReady, limitAuth, member } from "./auth";
 import { field, need, Problem } from "./db";
 
 function forwarded(result: Response, fallback: string) {
@@ -103,7 +103,7 @@ export async function accountAction(
   }
   if (sending) {
     need(
-      process.env.OTOS_SMTP_HOST && process.env.OTOS_SMTP_FROM,
+      emailReady(),
       503,
       "Email sign-in is unavailable. Contact your team owner or use your existing username.",
     );

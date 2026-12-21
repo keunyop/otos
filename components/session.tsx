@@ -28,6 +28,7 @@ export function Modal({
   title,
   className,
   heading,
+  headerAction,
   onKeyDown,
   close,
   children,
@@ -35,6 +36,7 @@ export function Modal({
   title: string;
   className?: string;
   heading?: ReactNode;
+  headerAction?: ReactNode;
   onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>;
   close: () => void;
   children: ReactNode;
@@ -61,6 +63,7 @@ export function Modal({
     >
       <div className="modalHead">
         {heading ?? <h2>{title}</h2>}
+        {headerAction}
         <button
           type="button"
           className="icon"
@@ -123,9 +126,11 @@ const headings = {
 
 export function Shell({
   user,
+  emailEnabled,
   children,
 }: {
   user: Member | null;
+  emailEnabled: boolean;
   children: ReactNode;
 }) {
   const [mode, setMode] = useState<Mode | null>(null),
@@ -147,7 +152,7 @@ export function Shell({
   }
   function open(fn?: () => void) {
     pending.current = fn ?? null;
-    show("email");
+    show(emailEnabled ? "email" : "legacy");
   }
   async function perform(name: string, data: object = {}) {
     if (busy) return;
@@ -359,7 +364,7 @@ export function Shell({
               </button>
               {mode === "profile" ? (
                 <>
-                  {!user?.email && (
+                  {!user?.email && emailEnabled && (
                     <button
                       type="button"
                       className="outline wide"
@@ -383,6 +388,11 @@ export function Shell({
                     <LogOut size={16} /> Sign out
                   </button>
                 </>
+              ) : !emailEnabled ? (
+                <p>
+                  New accounts will be available when email sign-in is
+                  connected.
+                </p>
               ) : (
                 <button
                   type="button"

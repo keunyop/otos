@@ -9,12 +9,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  SlidersHorizontal,
   Check,
   Files,
   RotateCw,
 } from "lucide-react";
 import { useSession, Modal } from "./session";
 import { useSheetSwipe } from "./sheet-swipe";
+import { PrintSheets } from "./print-sheets";
 import { LikeButton } from "./like-button";
 import { DeleteButton } from "./set-actions";
 import { action, message } from "./client";
@@ -88,6 +90,10 @@ export function Sheets({
     entry === "full-first" || entry === "full-last" ? firstPage : null,
   );
   const [zoom, setZoom] = useState(1);
+  const [showReaderControls, setShowReaderControls] = useState(false);
+  const controlsLabel = showReaderControls
+    ? "Hide reader controls"
+    : "Show reader controls";
   const size = index === null ? null : song.page_sizes?.[song.pages[index]];
   const router = useRouter();
   const [changing, navigate] = useTransition();
@@ -101,6 +107,7 @@ export function Sheets({
   }
   function close() {
     setIndex(null);
+    setShowReaderControls(false);
     if (entry?.startsWith("full-")) {
       const url = new URL(window.location.href);
       url.searchParams.delete("reader");
@@ -161,6 +168,7 @@ export function Sheets({
               <span>
                 Page {i + 1} of {song.pages.length}
               </span>
+              {i === 0 && <PrintSheets pages={song.pages} />}
               <button
                 className="textBtn"
                 onClick={() => {
@@ -189,6 +197,9 @@ export function Sheets({
       )}
       {index !== null && (
         <Modal
+          className={
+            count > 0 && !showReaderControls ? "readerFocusMode" : undefined
+          }
           title={
             song.title + (count ? ", Page " + (index + 1) + " of " + count : "")
           }
@@ -222,6 +233,21 @@ export function Sheets({
                 </>
               )}
             </div>
+          }
+          headerAction={
+            count > 0 && (
+              <button
+                type="button"
+                className="icon readerControlsToggle"
+                aria-label={controlsLabel}
+                title={controlsLabel}
+                aria-expanded={showReaderControls}
+                onClick={() => setShowReaderControls((shown) => !shown)}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                <span>Controls</span>
+              </button>
+            )
           }
           close={close}
           onKeyDown={(e) => {
