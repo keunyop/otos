@@ -323,6 +323,7 @@ export function Recorder({
           </button>
           <input
             hidden
+            style={{ display: "none" }}
             type="file"
             ref={picker}
             accept=".m4a,.mp4,.webm,.ogg,.opus,.oga,audio/mp4,audio/ogg,audio/webm"
