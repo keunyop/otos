@@ -14,6 +14,7 @@ function ensemble({
   root = 36,
   drums = true,
   backing = true,
+  fills = false,
 } = {}) {
   const sr = 16000;
   const samples = new Float32Array(Math.ceil(sr * (step * 22 + offset)));
@@ -42,6 +43,13 @@ function ensemble({
         samples[Math.round(sr * at) + j] +=
           0.25 * ((2 * seed) / 2147483647 - 1) * Math.exp(-j / 255);
       }
+    if (drums && fills && i % 4 !== 3) {
+      for (let j = 0; j < sr * 0.06; j++) {
+        seed = (seed * 16807) % 2147483647;
+        samples[Math.round(sr * (at + step * 0.5)) + j] +=
+          0.135 * ((2 * seed) / 2147483647 - 1) * Math.exp(-j / 210);
+      }
+    }
     if (backing && i % 4 === 0) {
       for (const [key, level] of [
         [0, 0.16],
@@ -77,6 +85,7 @@ function ensemble({
     [15, 34, 0.85],
   ])
     add(offset + beat * step, length * step, root + key + shift, 0.14);
+  if (fills) add(offset + step * 13.12, 0.24, root + 43, 0.275, true);
   return samples;
 }
 test("tracks beat and chord changes without a repeated phrase in both directions", async () => {
@@ -119,6 +128,30 @@ test("clean and offbeat mixes, absent percussion or bass do not imply errors", a
       { timing: undefined, pitch: undefined },
       JSON.stringify(opts),
     );
+  }
+});
+test("follows the lead through a high fill and softer intervening drum hits", async () => {
+  for (const [step, root, lag, shift] of [
+    [0.68, 34, -0.19, 1],
+    [0.735, 39, 0.17, -1],
+    [0.68, 34, 0, 0],
+    [0.735, 39, 0.3675, 0],
+  ]) {
+    const mix = await ensembleDifferences(
+      ensemble({ step, root, lag, shift, fills: true }),
+    );
+    if (!shift) {
+      assert.deepEqual(mix, { timing: undefined, pitch: undefined });
+      continue;
+    }
+    assert.equal(mix.pitch?.delta, shift, JSON.stringify(mix));
+    assert.equal(mix.pitch.count, 4);
+    assert.ok(
+      Math.abs(mix.timing?.delta - lag * 1000) <= 30,
+      JSON.stringify(mix),
+    );
+    assert.ok(Math.abs(mix.timing.second - 5 * step) < 1);
+    assert.ok(Math.abs(mix.pitch.second - 12 * step) < 1);
   }
 });
 test("rejects invented or contradictory evidence before reserving an AI request", () => {

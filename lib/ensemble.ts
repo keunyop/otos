@@ -55,6 +55,7 @@ type Frame = {
   key: number;
   strength: number;
   attack: number;
+  salience: Float32Array;
   chord: Float32Array;
 };
 function median(values: number[]) {
@@ -79,12 +80,14 @@ async function features(samples: Float32Array, signal?: AbortSignal) {
       air += (samples[i] - 2 * samples[i - 1] + samples[i - 2]) ** 2;
     spectrum(samples, at, re, im);
     const prev = history[(t + 1) % 7];
+    const salience = new Float32Array(partials.length);
     let key = 0,
       strength = 0,
       attack = 0;
     for (let i = 0; i < partials.length; i++) {
       const [a, b, c] = partials[i];
       const h = re[a] * re[b] * re[c];
+      salience[i] = Math.cbrt(h);
       if (h > strength) {
         strength = h;
         key = i + 52;
@@ -115,7 +118,10 @@ async function features(samples: Float32Array, signal?: AbortSignal) {
       if (re[k] <= re[k - 1] || re[k] <= re[k + 1]) continue;
       const multiple = Math.round(k / bin(key));
       if (multiple > 0 && Math.abs(k - multiple * bin(key)) < 1.6) continue;
-      const pitch = Math.round(69 + 12 * Math.log2(k / bin(69)));
+      // A single FFT bin spans much of a semitone in the lower register.
+      const offset =
+        (0.5 * (re[k - 1] - re[k + 1])) / (re[k - 1] + re[k + 1] - 2 * re[k]);
+      const pitch = Math.round(69 + 12 * Math.log2((k + offset) / bin(69)));
       chord[pitch % 12] += re[k];
     }
     history[t % 7].set(re.subarray(0, size / 2));
@@ -126,6 +132,7 @@ async function features(samples: Float32Array, signal?: AbortSignal) {
       key,
       strength: Math.cbrt(strength),
       attack: Math.cbrt(attack),
+      salience,
       chord,
     });
   }
@@ -147,6 +154,40 @@ function peaks(values: number[], minimum: number, distance: number) {
   }
   return found;
 }
+// Vote with pairs, not just adjacent gaps. Fills can split a beat, and
+// regularly accented beats carry more information than quiet subdivisions.
+function pulse(transients: number[], air: number[]) {
+  const votes = Array.from({ length: 114 }, () => ({ weight: 0, count: 0 }));
+  for (let i = 0; i < transients.length; i++) {
+    const t = transients[i];
+    for (let j = i + 1; j < transients.length; j++) {
+      const u = transients[j],
+        d = u - t;
+      if (d > 113) break;
+      votes[d].weight += Math.sqrt(air[t] * air[u]);
+      votes[d].count++;
+    }
+  }
+  let best = 0,
+    step = 0;
+  for (let n = 32; n <= 110; n++) {
+    let score = 0,
+      count = 0,
+      sum = 0;
+    for (let d = n - 3; d <= n + 3; d++) {
+      const vote = votes[d];
+      score += vote.weight * (1 - Math.abs(d - n) / 6);
+      count += vote.count;
+      sum += d * vote.count;
+    }
+    if (count >= Math.max(6, transients.length * 0.33) && score > best) {
+      best = score;
+      step = sum / count;
+    }
+  }
+  return step;
+}
+
 function percussionTiming(frames: Frame[]): Difference | undefined {
   const air = frames.map((f) => f.air);
   const peakAir = Math.max(...air);
@@ -160,17 +201,8 @@ function percussionTiming(frames: Frame[]): Difference | undefined {
       air[t] >= peakAir * 0.36 ||
       (peakRise > 0 && Math.max(...lowRise.slice(t, t + 8)) > peakRise * 0.45),
   );
-  const gaps = transients.slice(1).map((at, i) => at - transients[i]);
-  let step = 0,
-    support = 0;
-  for (let n = 32; n <= 110; n++) {
-    const group = gaps.filter((gap) => Math.abs(gap - n) <= 3);
-    if (group.length > support) {
-      step = group.reduce((a, b) => a + b, 0) / group.length;
-      support = group.length;
-    }
-  }
-  if (support < 6 || support < gaps.length * 0.45) return;
+  const step = pulse(transients, air);
+  if (!step) return;
   // A string attack can leak into the drum band. Demand another transient
   // one beat away before letting it vote on local beat phase.
   const beats = transients.filter((t, i) =>
@@ -186,13 +218,29 @@ function percussionTiming(frames: Frame[]): Difference | undefined {
     .map((at) => {
       const near = beats.filter((t) => Math.abs(at - t) < 2 * step);
       if (near.length < 3) return;
-      // The short percussion hop spans [t,t+1), while FFT times are centers.
-      const errors = near.map(
-        (t) => at - (t + 0.5) - Math.round((at - t - 0.5) / step) * step,
-      );
-      const gap = median(errors);
-      if (errors.some((e) => Math.abs(e - gap) > 5)) return;
-      return { at, gap };
+      // Use local phase consensus so one extra drum hit can't veto a run.
+      // Keep the phase continuous even around the half-beat boundary.
+      const wrap = (d: number) => d - Math.round(d / step) * step;
+      const errors = near.map((t) => wrap(at - t - 0.5));
+      const groups = errors.map((e) => {
+        let weight = 0;
+        const offsets: number[] = [];
+        errors.forEach((v, j) => {
+          const offset = wrap(v - e);
+          if (Math.abs(offset) <= 4) {
+            weight += air[near[j]];
+            offsets.push(offset);
+          }
+        });
+        return { weight, offsets, center: e };
+      });
+      const top = groups.sort((a, b) => b.weight - a.weight)[0];
+      if (
+        top.offsets.length < 3 ||
+        top.weight <= near.reduce((sum, t) => sum + air[t], 0) * 0.6
+      )
+        return;
+      return { at, gap: wrap(top.center + median(top.offsets)) };
     })
     .filter((e) => e !== undefined);
   let best: Difference | undefined;
@@ -204,7 +252,8 @@ function percussionTiming(frames: Frame[]): Difference | undefined {
       const e = events[j];
       if (group.length && e.at - group[group.length - 1].at > step * 2) break;
       const d = e.gap - start.gap;
-      if (Math.abs(d - (Math.round((2 * d) / step) * step) / 2) > 3) continue;
+      // Only include a syncopated pickup when its phase is unambiguous.
+      if (Math.abs(d) > 3 && Math.abs(Math.abs(d) - step / 2) > 2) continue;
       group.push(e);
     }
     const main = group.filter((e) => Math.abs(e.gap - start.gap) <= 3);
@@ -227,10 +276,15 @@ function percussionTiming(frames: Frame[]): Difference | undefined {
     if (
       !events.some(
         (e) =>
-          e.at < start.at && start.at - e.at < step * 4 && Math.abs(e.gap) < 6,
+          e.at < start.at &&
+          start.at - e.at < step * 4 &&
+          Math.min(Math.abs(e.gap), step / 2 - Math.abs(e.gap)) < 5,
       ) ||
       !events.some(
-        (e) => e.at > last && e.at - last < step * 4 && Math.abs(e.gap) < 6,
+        (e) =>
+          e.at > last &&
+          e.at - last < step * 4 &&
+          Math.min(Math.abs(e.gap), step / 2 - Math.abs(e.gap)) < 5,
       )
     )
       continue;
@@ -248,19 +302,43 @@ function percussionTiming(frames: Frame[]): Difference | undefined {
   return best;
 }
 
-function chordPitch(frames: Frame[]): Difference | undefined {
+// Track simultaneous harmonic peaks through brief changes of dominance.
+// A note must actually lead the mix for part of its lifetime. A quiet
+// sustained backing chord is not a sequence of melody notes.
+function foreground(frames: Frame[], floor: number) {
   const threshold = Math.max(...frames.map((f) => f.strength)) * 0.17;
-  const floor = Math.max(...frames.map((f) => f.low)) * 0.09;
-  type Tone = { at: number; end: number; key: number };
+  type Tone = { at: number; end: number; key: number; lead: number };
   const tones: Tone[] = [];
+  const active: (Tone | undefined)[] = Array(partials.length);
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
-    if (!f.key || f.strength < threshold || f.low < floor) continue;
-    const last = tones.at(-1);
-    if (last && last.key === f.key && i - last.end <= 4) last.end = i + 1;
-    else tones.push({ at: i, end: i + 1, key: f.key });
+    if (f.low < floor || f.strength < threshold) continue;
+    for (let j = 0; j < partials.length; j++) {
+      const key = j + 52;
+      if (
+        f.salience[j] < Math.max(threshold, f.strength * 0.49) ||
+        (j > 0 && f.salience[j] < f.salience[j - 1]) ||
+        (j + 1 < partials.length && f.salience[j] < f.salience[j + 1])
+      )
+        continue;
+      let note = active[j];
+      if (!note || i - note.end > 7) {
+        note = { at: i, end: i + 1, key, lead: 0 };
+        active[j] = note;
+        tones.push(note);
+      }
+      note.end = i + 1;
+      if (f.key === key) note.lead++;
+    }
   }
-  const line = tones.filter((n) => n.end - n.at >= 16);
+  return tones.filter(
+    (n) => n.end - n.at >= 16 && n.lead >= 10 && n.lead >= (n.end - n.at) / 4,
+  );
+}
+
+function chordPitch(frames: Frame[]): Difference | undefined {
+  const floor = Math.max(...frames.map((f) => f.low)) * 0.09;
+  const line = foreground(frames, floor);
   let best: Difference | undefined;
   // Look for a common semitone displacement over a stable bass and a
   // separately supported major/minor harmony. Ignore isolated passing notes.
@@ -270,8 +348,33 @@ function chordPitch(frames: Frame[]): Difference | undefined {
       const end = line[j].end;
       if (end - start > 600) break;
       if (end - start < 100 || (best && best.count >= j - i + 1)) continue;
-      const notes = line.slice(i, j + 1);
-      if (notes.some((n, k) => k > 0 && n.at - notes[k - 1].end > 55)) break;
+      // A short accompaniment note can briefly dominate a different
+      // register. Only skip a single isolated leap bracketed by the line.
+      const window = line.slice(i, j + 1);
+      const notes = window.filter((n, k) => {
+        if (!k || k === window.length - 1 || n.end - n.at > 45) return true;
+        const prev = window[k - 1].key,
+          next = window[k + 1].key;
+        return !(
+          Math.abs(prev - next) <= 8 &&
+          Math.min(Math.abs(n.key - prev), Math.abs(n.key - next)) >= 7 &&
+          Math.max(Math.abs(n.key - prev), Math.abs(n.key - next)) >= 12
+        );
+      });
+      if (
+        notes.length < 3 ||
+        window.length - notes.length > 1 ||
+        (best && best.count >= notes.length)
+      )
+        continue;
+      if (
+        notes.some(
+          (n, k) =>
+            k > 0 &&
+            (n.at - notes[k - 1].end > 55 || n.at < notes[k - 1].end - 10),
+        )
+      )
+        continue;
       const bass = new Float64Array(12),
         chord = bass.slice();
       for (let t = start; t < end; t++) {
