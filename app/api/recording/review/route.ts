@@ -1,6 +1,10 @@
 import { member, origin } from "@/lib/auth";
 import { need, Problem, transaction } from "@/lib/db";
-import { analysisRequest, readFeedback } from "@/lib/practice-ai";
+import {
+  analysisRequest,
+  readFeedback,
+  readDifferences,
+} from "@/lib/practice-ai";
 import { isPracticeAiEnabled } from "@/lib/practice-config";
 import {
   focuses,
@@ -61,7 +65,8 @@ function json(data: object, status = 200) {
 }
 
 export async function POST(req: Request) {
-  if (!isPracticeAiEnabled()) return json({ error: "AI feedback is disabled." }, 404);
+  if (!isPracticeAiEnabled())
+    return json({ error: "AI feedback is disabled." }, 404);
   try {
     const url = new URL(req.url);
     const from = req.headers.get("origin");
@@ -120,6 +125,15 @@ export async function POST(req: Request) {
         "Choose a valid recording or a shorter excerpt.",
       );
     }
+    const evidence = req.headers.get("X-Practice-Differences");
+    const differences =
+      evidence === null ? undefined : readDifferences(evidence, duration);
+    need(
+      differences !== null &&
+        (!differences || (focus === "band" && mime === "audio/pcm")),
+      400,
+      "Check the reference and passage.",
+    );
     await reserveReview(current.id);
     const upstream = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
@@ -128,7 +142,14 @@ export async function POST(req: Request) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(
-        analysisRequest(bytes, mime, duration, focus as Focus, language),
+        analysisRequest(
+          bytes,
+          mime,
+          duration,
+          focus as Focus,
+          language,
+          differences,
+        ),
       ),
       signal: AbortSignal.any([req.signal, AbortSignal.timeout(75_000)]),
       cache: "no-store",
@@ -149,7 +170,7 @@ export async function POST(req: Request) {
         "Couldn’t review this audio. Try a shorter passage.",
       );
     }
-    const feedback = readFeedback(await upstream.json(), duration);
+    const feedback = readFeedback(await upstream.json(), duration, differences);
     need(feedback, 502, "The review was incomplete. Try a shorter passage.");
     return json(feedback);
   } catch (e) {

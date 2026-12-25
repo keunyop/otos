@@ -14,9 +14,12 @@ import {
   type TakeAudio,
 } from "@/lib/practice";
 import { Coach } from "./practice-coach";
+import type { Take } from "@/lib/takes";
+import { ReferenceComparison } from "./reference-comparison";
 import styles from "./practice.module.css";
 
 type Recording = {
+  takes: Take[];
   id: string;
   title: string;
   blob?: Blob;
@@ -83,7 +86,7 @@ async function loadRecording(id: string, signal: AbortSignal) {
   return response.blob();
 }
 
-function ReviewLoader({ blob, id, title, aiReady }: Recording) {
+function ReviewLoader({ blob, id, title, aiReady, takes }: Recording) {
   const [take, setTake] = useState<{ audio: TakeAudio; src: string }>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -133,11 +136,20 @@ function ReviewLoader({ blob, id, title, aiReady }: Recording) {
       </>
     );
   if (!take) return <p role="status">Loading recording…</p>;
-  return <ReviewPlayer {...take} id={id} title={title} aiReady={aiReady} />;
+  return (
+    <ReviewPlayer
+      {...take}
+      id={id}
+      title={title}
+      aiReady={aiReady}
+      takes={takes}
+    />
+  );
 }
 
 function ReviewPlayer({
   id,
+  takes,
   title,
   audio,
   src,
@@ -315,15 +327,28 @@ function ReviewPlayer({
               </div>
             </details>
           )}
-          {aiReady && (
+          {aiReady ? (
             <Coach
               audio={audio}
+              takes={takes}
               id={id}
               quiet={meter.quiet}
               start={start}
               end={end}
               listen={listen}
             />
+          ) : (
+            !meter.quiet && (
+              <ReferenceComparison
+                key={start + "-" + end}
+                takes={takes}
+                id={id}
+                audio={audio}
+                start={start}
+                end={end}
+                listen={listen}
+              />
+            )
           )}
         </>
       )}

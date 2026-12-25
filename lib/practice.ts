@@ -22,6 +22,7 @@ export type Feedback = {
   limitation: string;
 };
 export type Review = {
+  differences?: import("./compare-takes").Difference[];
   start: number;
   end: number;
   focus: Focus;

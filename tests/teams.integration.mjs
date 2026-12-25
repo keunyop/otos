@@ -185,7 +185,7 @@ async function checkPractice(page, checkWidth, url, account) {
   const dialog = page.getByRole("dialog");
   const review = practice.getByRole("button", { name: "Review", exact: true });
   const endpoint = "/api/recording/review?language=Korean&focus=band";
-  const request = async (who, bytes) =>
+  const request = async (who, bytes, differences) =>
     (
       await fetch(base + endpoint, {
         method: "POST",
@@ -193,6 +193,9 @@ async function checkPractice(page, checkWidth, url, account) {
           origin: base,
           cookie: who.cookie,
           "Content-Type": "audio/pcm",
+          ...(differences
+            ? { "X-Practice-Differences": JSON.stringify(differences) }
+            : {}),
         },
         body: Buffer.alloc(bytes),
       })
@@ -231,6 +234,9 @@ async function checkPractice(page, checkWidth, url, account) {
     assert.equal(await request(guest, 160000), 401);
     assert.equal(await request(account, 16), 400);
     assert.equal(await request(account, 4000001), 413);
+    const timing = { kind: "timing", second: 1, until: 4, count: 3, delta: 180 };
+    assert.equal(await request(account, 160000, [{ ...timing, until: 9 }]), 400);
+    assert.equal(await request(account, 160000, [timing]), 429);
     assert.equal(await request(account, 160000), 429);
     await sql("delete from otos.attempts where key=$1", [key]);
     assert.equal(await request(account, 160000), 429);
@@ -881,7 +887,7 @@ try {
   await page.getByRole("button", { name: "Join with code" }).click();
   await page.getByLabel("Invite code").fill("expired");
   await page.getByRole("button", { name: "Join team" }).click();
-  await page.getByRole("alert").waitFor();
+  await page.getByRole("alert").filter({ hasText: /invalid or expired/i }).waitFor();
   const join = await send(band, "invite-team", { team });
   await page.getByLabel("Invite code").fill(join.code);
   await page.getByRole("button", { name: "Join team" }).click();
@@ -926,7 +932,7 @@ try {
   if (firstCode !== newest) {
     await page.getByLabel("Six-digit code").fill(firstCode);
     await page.getByRole("button", { name: "Verify and sign in" }).click();
-    await page.getByRole("alert").waitFor();
+    await page.getByRole("alert").filter({ hasText: /code/i }).waitFor();
   }
   await page.getByLabel("Six-digit code").fill(newest);
   await page.getByRole("button", { name: "Verify and sign in" }).click();

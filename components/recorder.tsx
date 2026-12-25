@@ -53,6 +53,7 @@ async function checkPlayback(audio: Blob) {
 
 function Recording({
   aiReady,
+  takes,
   local,
   shared,
   title,
@@ -60,6 +61,7 @@ function Recording({
   remove,
 }: {
   aiReady: boolean;
+  takes: Take[];
   title: string;
   song: string;
   remove: (id: string) => void;
@@ -107,6 +109,7 @@ function Recording({
       {src && (
         <TakePlayer
           id={id}
+          takes={takes}
           title={title}
           blob={local?.audio}
           src={src}
@@ -423,6 +426,7 @@ export function Recorder({
         {personal.map((local) => (
           <Recording
             key={local.id}
+            takes={takes}
             local={local}
             aiReady={aiReady}
             song={song}
@@ -435,6 +439,7 @@ export function Recorder({
           return (
             <Recording
               key={shared.id}
+              takes={takes}
               {...(local ? { local, shared } : { shared })}
               aiReady={aiReady}
               song={song}

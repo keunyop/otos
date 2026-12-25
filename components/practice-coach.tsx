@@ -10,12 +10,18 @@ import {
   type Focus,
   type Language,
 } from "@/lib/practice";
-import { readReview, saveReview } from "@/lib/takes";
+import { readReview, saveReview, type Take } from "@/lib/takes";
+import {
+  ReferenceComparison,
+  describeDifference,
+  type Comparison,
+} from "./reference-comparison";
 import { useSession } from "./session";
 import { message } from "./client";
 import styles from "./practice.module.css";
 
 type Options = {
+  takes: Take[];
   audio: TakeAudio;
   id: string;
   quiet: boolean;
@@ -44,6 +50,7 @@ export function Coach(props: Options) {
 
 function MemberReview({
   audio,
+  takes,
   id,
   quiet,
   start,
@@ -61,6 +68,8 @@ function MemberReview({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [options, setOptions] = useState(false);
+  const [comparison, setComparison] = useState<Comparison>();
+  useEffect(() => setComparison(undefined), [start, end, focus, options]);
   const request = useRef<AbortController | null>(null);
   const report = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -92,7 +101,7 @@ function MemberReview({
   }, [loading, review]);
 
   async function analyze() {
-    if (request.current || busy || quiet) return;
+    if (request.current || busy || quiet || comparison === null) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -111,6 +120,9 @@ function MemberReview({
           "Content-Type": raw
             ? "audio/pcm"
             : audio.blob.type.split(";")[0].toLowerCase(),
+          ...(comparison
+            ? { "X-Practice-Differences": JSON.stringify(comparison) }
+            : {}),
         },
         body,
         signal: controller.signal,
@@ -120,7 +132,14 @@ function MemberReview({
         throw Error(
           result?.error || "Couldn’t get feedback. Try a shorter passage.",
         );
-      const next = { start, end, focus, language, feedback: result };
+      const next = {
+        start,
+        end,
+        focus,
+        language,
+        feedback: result,
+        differences: comparison,
+      };
       if (controller.signal.aborted) return;
       setReview(next);
       setOptions(false);
@@ -214,14 +233,29 @@ function MemberReview({
               </select>
             </label>
           </div>
+          {focus === "band" && (
+            <ReferenceComparison
+              key={start + "-" + end}
+              takes={takes}
+              id={id}
+              audio={audio}
+              start={start}
+              end={end}
+              listen={listen}
+              ko={language === "Korean"}
+              disabled={busy}
+              onChange={setComparison}
+            />
+          )}
           <p className={styles.tip}>
-            With your band’s permission, send this passage to OpenAI. Feedback
-            stays private.
+            {language === "Korean"
+              ? `밴드의 동의를 받은 뒤 선택한 구간${comparison ? "과 측정값을" : "을"} OpenAI에 보내세요. 피드백은 나만 볼 수 있어요.`
+              : `With your band’s permission, send this passage${comparison ? " and measurements" : ""} to OpenAI. Feedback stays private.`}
             {review && " This replaces your saved feedback."}
           </p>
           <button
             className="primary wide"
-            disabled={busy || quiet}
+            disabled={busy || quiet || comparison === null}
             onClick={analyze}
           >
             {busy
@@ -265,7 +299,13 @@ function Report({
   const ko = language === "Korean";
   const plan = [
     ...feedback.moments.map(
-      (item) => clock(start + item.second) + "  " + item.tryNext,
+      (item, i) =>
+        clock(start + item.second) +
+        "  " +
+        (review.differences?.[i]
+          ? describeDifference(review.differences[i], ko) + " "
+          : "") +
+        item.tryNext,
     ),
     feedback.drill,
     feedback.check,
@@ -274,12 +314,15 @@ function Report({
     <div className={styles.report} lang={ko ? "ko" : "en"}>
       <small>
         {focuses[focus]} · {clock(start)} – {clock(end)}
+        {review.differences &&
+          (ko ? " · 기준 녹음과 비교" : " · Compared with reference")}
       </small>
       {feedback.moments.length > 0 && (
         <h4>{ko ? "여기부터 맞춰 보세요" : "Practice these spots"}</h4>
       )}
       {feedback.moments.map((item, i) => {
         const time = clock(start + item.second);
+        const difference = review.differences?.[i];
         return (
           <div className={styles.moment} key={i}>
             <button
@@ -291,6 +334,12 @@ function Report({
               {time}
             </button>
             <div>
+              {difference && (
+                <small>
+                  {ko ? "기기 측정" : "Measured"} ·{" "}
+                  {describeDifference(difference, ko)}
+                </small>
+              )}
               <p>{item.heard}</p>
               <strong>{item.tryNext}</strong>
             </div>
