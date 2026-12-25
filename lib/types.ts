@@ -35,8 +35,6 @@ export type Song = {
   owner: string;
   pages: string[];
   page_sizes?: Record<string, [number, number]> | null;
-  likes: number;
-  liked: boolean;
 };
 export type Note = { id: string; name: string; author: string; body: string };
 export const longDate = (date: string) =>

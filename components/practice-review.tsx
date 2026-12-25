@@ -43,9 +43,9 @@ export function TakePlayer({
             : "Cloud recording"
         }
       />
-      <div className="actions">
+      <div className={styles.takeActions}>
         <button
-          className="primary"
+          className="outline"
           aria-haspopup="dialog"
           onClick={() => {
             audio.current?.pause();
@@ -53,7 +53,7 @@ export function TakePlayer({
           }}
         >
           <AudioLines />
-          Analyze take
+          Review
         </button>
         {children}
       </div>
@@ -132,7 +132,7 @@ function ReviewLoader({ blob, id, title, aiReady }: Recording) {
         </button>
       </>
     );
-  if (!take) return <p role="status">Preparing audio and measuring levels…</p>;
+  if (!take) return <p role="status">Loading recording…</p>;
   return <ReviewPlayer {...take} id={id} title={title} aiReady={aiReady} />;
 }
 
@@ -240,39 +240,8 @@ function ReviewPlayer({
         </p>
       ) : (
         <>
-          {meter.quiet ? (
-            <p role="status">
-              Almost no sound in this passage. Try another starting point.
-            </p>
-          ) : (
-            <>
-              <div className={styles.meter}>
-                <div>
-                  <small>Estimated pulse</small>
-                  <strong>
-                    {meter.bpm ? "≈ " + meter.bpm + " BPM" : "Unclear"}
-                  </strong>
-                </div>
-                <div>
-                  <small>
-                    {change ? "Largest level change" : "Loudest second"}
-                  </small>
-                  <button className={styles.cue} onClick={() => listen(cue)}>
-                    <Repeat2 size={16} />
-                    {clock(cue)}{" "}
-                    {change && ` · ${change.db > 0 ? "+" : ""}${change.db} dB`}
-                  </button>
-                </div>
-              </div>
-              <p className={styles.tip}>
-                {change
-                  ? "Loop the change. Did the band build or drop together?"
-                  : "Loop the peak. Can you still hear the melody and the beat?"}{" "}
-                {meter.bpm
-                  ? "The pulse may be half or double the beat."
-                  : "A steady pulse couldn’t be confirmed."}
-              </p>
-            </>
+          {meter.quiet && (
+            <p role="status">Almost no sound here. Choose another passage.</p>
           )}
           <div className={styles.selection}>
             <label>
@@ -285,7 +254,7 @@ function ReviewPlayer({
                   setLength(Number(e.target.value));
                 }}
               >
-                {whole && <option value={0}>Full take</option>}
+                {whole && <option value={0}>Full recording</option>}
                 {[15, 30, 60, maxClipSeconds]
                   .filter((n) => n < duration)
                   .map((n) => (
@@ -297,7 +266,7 @@ function ReviewPlayer({
             </label>
             <button className="outline" onClick={() => repeat(start, end)}>
               <Repeat2 />
-              Loop passage
+              Loop
             </button>
           </div>
           {length > 0 && (
@@ -323,11 +292,33 @@ function ReviewPlayer({
               For this long take, choose up to two minutes at a time.
             </p>
           )}
+          {!meter.quiet && (
+            <details className={styles.levels} open={!aiReady}>
+              <summary>Tempo &amp; volume</summary>
+              <div className={styles.meter}>
+                <div>
+                  <small>Estimated tempo</small>
+                  <strong>
+                    {meter.bpm ? "≈ " + meter.bpm + " BPM" : "Unclear"}
+                  </strong>
+                </div>
+                <div>
+                  <small>
+                    {change ? "Biggest volume change" : "Loudest point"}
+                  </small>
+                  <button className={styles.cue} onClick={() => listen(cue)}>
+                    <Repeat2 size={16} />
+                    {clock(cue)}
+                    {change && ` · ${change.db > 0 ? "+" : ""}${change.db} dB`}
+                  </button>
+                </div>
+              </div>
+            </details>
+          )}
           {aiReady && (
             <Coach
               audio={audio}
               id={id}
-              aiReady={aiReady}
               quiet={meter.quiet}
               start={start}
               end={end}

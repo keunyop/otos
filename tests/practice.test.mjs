@@ -65,6 +65,9 @@ test("sends audio, selected focus and language with a strict schema and no store
     format: { type: "audio/pcm", sample_rate: sampleRate },
   });
   assert.equal(req.text.format.strict, true);
+  const schema = req.text.format.schema.properties;
+  assert.equal(schema.moments.maxItems, 2);
+  assert.equal(schema.moments.items.properties.tryNext.maxLength, 140);
   assert.equal(
     req.text.format.schema.properties.moments.items.properties.second.maximum,
     21,
@@ -100,6 +103,13 @@ test("only accepts usable feedback with timestamps inside the excerpt", () => {
     ],
   });
   assert.deepEqual(readFeedback(result(review), 10), review);
+  for (const extra of [
+    { moments: [moment, moment, moment] },
+    { drill: "a".repeat(141) },
+    { moments: [{ ...moment, heard: "   " }] },
+  ]) {
+    assert.equal(readFeedback(result({ ...review, ...extra }), 10), null);
+  }
   for (const second of [-1, 1.5, 10, 500]) {
     assert.equal(
       readFeedback(result({ ...review, moments: [{ ...moment, second }] }), 10),

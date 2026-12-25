@@ -1,6 +1,12 @@
 import type { Review } from "./practice";
 
-export type Take = { id: string; song: string; time: number; audio: Blob };
+export type Take = {
+  id: string;
+  song: string;
+  time: number;
+  audio: Blob;
+  fileName?: string;
+};
 async function openStore(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const db = indexedDB.open("okos-rehearsals", 2);

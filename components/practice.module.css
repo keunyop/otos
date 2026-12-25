@@ -1,3 +1,104 @@
+.capture,
+.takeHead,
+.takeActions,
+.manage,
+.private,
+.shared {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.capture,
+.takeActions,
+.manage {
+  flex-wrap: wrap;
+}
+.capture small,
+.recording small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.capture small {
+  margin-left: 4px;
+}
+.recording {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.takeHead {
+  justify-content: space-between;
+}
+.takeHead > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.takeHead small {
+  display: block;
+  margin-top: 2px;
+}
+.shared,
+.private {
+  flex: none;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.shared {
+  color: var(--green);
+}
+.takeActions > small,
+.manage > small {
+  flex-basis: 100%;
+}
+.takeActions .more {
+  margin-left: auto;
+  width: 44px;
+  color: var(--ink);
+}
+.more[aria-expanded="true"] {
+  background: var(--lime);
+}
+.manage {
+  margin-top: 8px;
+  gap: 0 8px;
+  background: white;
+  padding: 4px;
+  border-radius: 10px;
+}
+.levels summary {
+  width: fit-content;
+  padding-block: 12px;
+  color: var(--green);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 650;
+}
+@media (max-width: 600px) {
+  .capture small {
+    margin: 0;
+    flex-basis: 100%;
+  }
+  .capture button {
+    flex: 1;
+  }
+  .takeActions,
+  .capture {
+    gap: 6px;
+  }
+  .recording .takeActions button,
+  .capture button {
+    font-size: 14px;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 370px) {
+  .recording .takeActions button:not(.more) svg {
+    display: none;
+  }
+}
 dialog.dialog {
   width: min(600px, calc(100% - 22px));
   padding: 0 24px 24px;
@@ -52,10 +153,10 @@ dialog.dialog {
 .wave {
   border-radius: 12px;
   background: var(--ink);
-  height: 80px;
+  height: 48px;
   display: flex;
   align-items: center;
-  padding: 12px 14px;
+  padding: 7px 12px;
   gap: 2px;
 }
 .wave i {
@@ -75,7 +176,7 @@ dialog.dialog {
 .dialog .meter {
   gap: 0;
   align-items: stretch;
-  margin-top: 16px;
+  margin: 0 0 12px;
 }
 .meter > div {
   flex: 1;
@@ -172,8 +273,8 @@ dialog.dialog {
   cursor: pointer;
 }
 .coach {
-  margin-top: 18px;
-  padding-top: 18px;
+  margin-top: 6px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 .coach h3 {
@@ -199,8 +300,21 @@ dialog.dialog {
 .coach button[disabled] {
   opacity: 0.7;
 }
+.report {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.moment .cue {
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--lime);
+}
 .report h4 {
   margin: 18px 0 6px;
+}
+.report p > strong {
+  display: block;
+  font-size: 14px;
 }
 .dialog .report p:not(.tip) {
   color: var(--ink);
@@ -250,7 +364,7 @@ dialog.dialog {
     font-size: 21px;
   }
   .wave {
-    height: 64px;
+    height: 42px;
     gap: 1px;
   }
   .meter > div + div {
@@ -276,9 +390,7 @@ dialog.dialog {
   .options {
     grid-template-columns: 1fr;
   }
-  .selection button svg {
-    display: none;
-  }
+
   .meter small {
     min-height: 38px;
   }
@@ -289,7 +401,9 @@ dialog.dialog {
     font-size: 15px;
   }
   .moment {
-    display: block;
-    padding-top: 4px;
+    gap: 8px;
+  }
+  .moment .cue {
+    padding: 0 6px;
   }
 }

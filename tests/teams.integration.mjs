@@ -180,6 +180,109 @@ async function enroll(u, displayName) {
   assert.ok(u.cookie);
   await send(guest, "check-code", { email, otp }, 400);
 }
+async function checkPractice(page, checkWidth, url, account) {
+  const practice = page.locator("#practice");
+  const dialog = page.getByRole("dialog");
+  const review = practice.getByRole("button", { name: "Review", exact: true });
+  const endpoint = "/api/recording/review?language=Korean&focus=band";
+  const request = async (who, bytes) =>
+    (
+      await fetch(base + endpoint, {
+        method: "POST",
+        headers: {
+          origin: base,
+          cookie: who.cookie,
+          "Content-Type": "audio/pcm",
+        },
+        body: Buffer.alloc(bytes),
+      })
+    ).status;
+  assert.equal(await request(account, 16), 404);
+  // The fake Chromium microphone supplies a tone. No device or provider is used.
+  await practice.getByRole("button", { name: "Record", exact: true }).click();
+  const stop = practice.getByRole("button", { name: /Stop recording/ });
+  await practice
+    .getByText(/Stop recording · 0:0[6-9]/)
+    .waitFor({ timeout: 15000 });
+  await stop.click();
+  await practice.getByText("Device only").waitFor();
+  await checkWidth("recording");
+  await review.click();
+  await dialog.getByText("Tempo & volume").waitFor();
+  assert.equal(await dialog.getByText("AI feedback").count(), 0);
+  await dialog.getByRole("button", { name: "Loop", exact: true }).click();
+  await dialog.getByRole("button", { name: /Stop loop/ }).click();
+  await checkWidth("local review");
+  await page.keyboard.press("Escape");
+
+  // Exercise the real server guards on loopback with synthetic bytes. No
+  // request can go upstream with the member and global budgets exhausted.
+  process.env.OPENAI_API_KEY = "test-only";
+  process.env.OTOS_AI_REVIEW_ENABLED = "true";
+  const [{ id }] = await sql(
+    "select id from otos.\"user\" where username='admin'",
+  );
+  const key = "practice/user/" + id;
+  try {
+    await sql(
+      "insert into otos.attempts(key,hits,until_at) values($1,6,now()+interval '1 hour'),('practice/total',30,now()+interval '1 hour')",
+      [key],
+    );
+    assert.equal(await request(guest, 160000), 401);
+    assert.equal(await request(account, 16), 400);
+    assert.equal(await request(account, 4000001), 413);
+    assert.equal(await request(account, 160000), 429);
+    await sql("delete from otos.attempts where key=$1", [key]);
+    assert.equal(await request(account, 160000), 429);
+
+    let calls = 0;
+    const route = "**/api/recording/review?*";
+    await page.route(route, async (r) => {
+      calls++;
+      await r.fulfill({
+        json: {
+          strength: "박이 일정해요.",
+          limitation: "",
+          moments: [
+            {
+              second: 3,
+              heard: "기타가 드럼보다 늦게 들어와요.",
+              tryNext: "첫 박을 킥과 맞춰 보세요.",
+            },
+          ],
+          drill: "두 마디를 세 번 반복하세요.",
+          check: "첫 음이 한 번에 들리는지 확인하세요.",
+        },
+      });
+    });
+    await page.goto(url);
+    await review.click();
+    await dialog.getByLabel("Language").selectOption("Korean");
+    await checkWidth("review options");
+    assert.equal(calls, 0);
+    await dialog.getByRole("button", { name: /Analyze with AI/ }).click();
+    const cue = dialog.getByRole("button", { name: "0:03 구간 반복" });
+    await cue.click();
+    await dialog.getByRole("button", { name: /Stop loop/ }).click();
+    await checkWidth("feedback");
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await review.click();
+    await cue.waitFor();
+    assert.equal(calls, 1);
+    await page.keyboard.press("Escape");
+    await page.unroute(route);
+    console.log(
+      "Local recording, AI guards, fixture feedback, loops and saved review passed",
+    );
+  } finally {
+    process.env.OTOS_AI_REVIEW_ENABLED = "false";
+    delete process.env.OPENAI_API_KEY;
+    await sql("delete from otos.attempts where key in ($1,'practice/total')", [
+      key,
+    ]);
+  }
+}
 async function checkUsernameAccess() {
   // Simulate a separate ten-minute window on the disposable test server.
   await sql("truncate otos.attempts");
@@ -511,6 +614,10 @@ try {
   browser = await chromium.launch({
     headless: true,
     executablePath: process.env.OKOS_TEST_CHROMIUM,
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
   });
   const ctx = await browser.newContext({
     baseURL: base,
@@ -622,6 +729,17 @@ try {
   );
   await page.goto(originalUrl);
   await page.getByText("Private cue").first().waitFor();
+  const likeButton = page.getByRole("button", { name: /^(Like|Unlike) ·/ });
+  assert.equal(await likeButton.count(), 0);
+  await page.goto("/songs/" + lib);
+  await likeButton.click();
+  await page.getByRole("button", { name: /Unlike ·/ }).waitFor();
+  await page.goto(link);
+  assert.equal(await page.getByText(/likes$/).count(), 0);
+  await page.goto(originalUrl);
+  assert.equal(await likeButton.count(), 0);
+
+  await checkPractice(page, checkWidth, originalUrl, leader);
   await page.goto("/");
   await checkWidth("home");
   await page.goto("/teams?team=" + team);

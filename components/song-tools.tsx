@@ -17,7 +17,6 @@ import {
 import { useSession, Modal } from "./session";
 import { useSheetSwipe } from "./sheet-swipe";
 import { PrintSheets } from "./print-sheets";
-import { LikeButton } from "./like-button";
 import { DeleteButton } from "./set-actions";
 import { action, message } from "./client";
 import type { Song, Note } from "@/lib/types";
@@ -380,7 +379,6 @@ export function Discussion({
   }
   return (
     <section className="discussion" id="comments">
-      <LikeButton id={song.library_id} likes={song.likes} liked={song.liked} />
       <h2>
         Comments <span className="count">{notes.length}</span>
       </h2>

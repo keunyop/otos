@@ -1,7 +1,19 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { UploadTake, CloudTakes, type CloudTake } from "./cloud-recordings";
-import { FileAudio, Mic, Square } from "lucide-react";
+import {
+  UploadTake,
+  RemoveSharedTake,
+  type CloudTake,
+} from "./cloud-recordings";
+import styles from "./practice.module.css";
+import {
+  Ellipsis,
+  FileAudio,
+  Mic,
+  Square,
+  Smartphone,
+  Users,
+} from "lucide-react";
 import { recordingBlob } from "@/lib/recording-file";
 import { takesFor, writeTake, type Take } from "@/lib/takes";
 import { TakePlayer } from "./practice-review";
@@ -41,62 +53,112 @@ async function checkPlayback(audio: Blob) {
 
 function Recording({
   aiReady,
-  saved,
-  take,
+  local,
+  shared,
   title,
+  song,
   remove,
 }: {
   aiReady: boolean;
-  saved: boolean;
-  take: Take;
   title: string;
-  remove: () => void;
-}) {
-  const [src, setSrc] = useState("");
+  song: string;
+  remove: (id: string) => void;
+} & (
+  | { local: Take; shared?: CloudTake }
+  | { local?: undefined; shared: CloudTake }
+)) {
+  const { user } = useSession();
+  const [url, setUrl] = useState("");
+  const [more, setMore] = useState(false);
   useEffect(() => {
-    const url = URL.createObjectURL(take.audio);
-    setSrc(url);
+    if (!local) return;
+    const url = URL.createObjectURL(local.audio);
+    setUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [take.audio]);
-  const ext = take.audio.type.includes("mp4")
+  }, [local]);
+  const id = local ? local.id : shared.id;
+  const src = local ? url : "/api/recording/" + id;
+  const ext = local?.audio.type.includes("mp4")
     ? "m4a"
-    : take.audio.type.includes("ogg")
+    : local?.audio.type.includes("ogg")
       ? "ogg"
       : "webm";
+  const date = local
+    ? new Intl.DateTimeFormat("en-CA", {
+        dateStyle: "medium",
+        timeStyle: "medium",
+      }).format(local.time)
+    : shared.recordedAt;
+  const canRemoveShared = shared && shared.owner === user?.id;
   return (
-    <li>
-      <strong>
-        {new Intl.DateTimeFormat("en-CA", {
-          dateStyle: "medium",
-          timeStyle: "medium",
-        }).format(take.time)}
-      </strong>
+    <li className={styles.recording}>
+      <div className={styles.takeHead}>
+        <div>
+          <strong>
+            {local?.fileName || (shared ? shared.uploader : "Recording")}
+          </strong>
+          <small>{date}</small>
+        </div>
+        <span className={shared ? styles.shared : styles.private}>
+          {shared ? <Users size={15} /> : <Smartphone size={15} />}
+          {shared ? "Shared" : "Device only"}
+        </span>
+      </div>
       {src && (
         <TakePlayer
-          id={take.id}
+          id={id}
           title={title}
-          blob={take.audio}
+          blob={local?.audio}
           src={src}
           aiReady={aiReady}
         >
-          <UploadTake take={take} saved={saved} />
-          <a
-            className="outline"
-            href={src}
-            download={title + "-" + take.time + "." + ext}
-          >
-            Download audio
-          </a>
-          <button
-            className="textBtn danger"
-            onClick={() => {
-              if (window.confirm("Delete this recording from this device?"))
-                remove();
-            }}
-          >
-            Delete recording
-          </button>
+          {local && !shared && <UploadTake take={local} />}
+          {(local || canRemoveShared) && (
+            <button
+              className={"textBtn " + styles.more}
+              aria-label="Recording options"
+              aria-expanded={more}
+              onClick={() => setMore(!more)}
+            >
+              <Ellipsis />
+            </button>
+          )}
         </TakePlayer>
+      )}
+      {more && (
+        <div className={styles.manage}>
+          {local && (
+            <>
+              <a
+                className="textBtn"
+                href={src}
+                download={title + "-" + local.time + "." + ext}
+              >
+                Download audio
+              </a>
+              <button
+                className="textBtn danger"
+                onClick={() => {
+                  if (
+                    confirm(
+                      shared
+                        ? "Delete this device copy and its local feedback? The band will still have the recording."
+                        : "Delete this recording and its feedback from this device?",
+                    )
+                  ) {
+                    setMore(false);
+                    remove(id);
+                  }
+                }}
+              >
+                Delete from device
+              </button>
+            </>
+          )}
+          {canRemoveShared && (
+            <RemoveSharedTake song={song} shared={shared} local={!!local} />
+          )}
+        </div>
       )}
     </li>
   );
@@ -173,7 +235,13 @@ export function Recorder({
       const audio = await recordingBlob(file);
       await checkPlayback(audio);
       if (!live.current) return;
-      const take = { id: crypto.randomUUID(), song, time: Date.now(), audio };
+      const take = {
+        id: crypto.randomUUID(),
+        song,
+        time: Date.now(),
+        audio,
+        fileName: file.name,
+      };
       await writeTake(take);
       if (live.current) setTakes((prev) => [take, ...prev]);
     } catch (e) {
@@ -285,12 +353,18 @@ export function Recorder({
       setError("Could not delete this recording. Try again.");
     }
   }
+  const localById = new Map(takes.map((t) => [t.id, t]));
+  const band = user ? cloud : [];
+  const sharedIds = new Set(band.map((t) => t.id));
+  const personal = takes
+    .filter((t) => !sharedIds.has(t.id))
+    .sort((a, b) => b.time - a.time);
   return (
     <section className="rehearsal" id="practice">
       <h2>Practice recordings</h2>
       <p>
-        Record or import a take. It stays on this device until you choose to
-        share it{aiReady ? " or send it for AI feedback" : ""}.
+        Saved on this device until shared.{" "}
+        {aiReady && "Choose Review to loop a passage or get AI feedback."}
       </p>
 
       {phase === "recording" ? (
@@ -308,9 +382,9 @@ export function Recorder({
           {String(seconds % 60).padStart(2, "0")}
         </button>
       ) : (
-        <div className="actions">
+        <div className={styles.capture}>
           <button
-            className="outline"
+            className="primary"
             disabled={phase !== "idle"}
             onClick={start}
           >
@@ -339,29 +413,38 @@ export function Recorder({
             onClick={() => picker.current?.click()}
           >
             <FileAudio />
-            {phase === "importing" ? "Importing…" : "Import recording"}
+            {phase === "importing" ? "Importing…" : "Import file"}
           </button>
-          <small>M4A, WebM or Ogg · 256 MB max · 20 MB for analysis</small>
+          <small>M4A, WebM, Ogg · 256 MB max · 20 MB for review</small>
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      <ul>
-        {[...takes]
-          .sort((a, b) => b.time - a.time)
-          .map((t) => (
+      <ul aria-label="Recordings">
+        {personal.map((local) => (
+          <Recording
+            key={local.id}
+            local={local}
+            aiReady={aiReady}
+            song={song}
+            title={title}
+            remove={remove}
+          />
+        ))}
+        {band.map((shared) => {
+          const local = localById.get(shared.id);
+          return (
             <Recording
-              key={t.id}
+              key={shared.id}
+              {...(local ? { local, shared } : { shared })}
               aiReady={aiReady}
-              saved={cloud.some((c) => c.id === t.id)}
-              take={t}
+              song={song}
               title={title}
-              remove={() => remove(t.id)}
+              remove={remove}
             />
-          ))}
+          );
+        })}
       </ul>
-      {user ? (
-        <CloudTakes song={song} title={title} takes={cloud} aiReady={aiReady} />
-      ) : (
+      {!user && (
         <button className="textBtn" onClick={() => run()}>
           Sign in for band recordings
         </button>

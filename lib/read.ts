@@ -41,9 +41,8 @@ export const getSongs = (set: string, member: string) =>
   rows<Song>(
     `select s.id,s.library_id,s.title,s.description,s.listening_url,s.owner,s.link_id,s.chart_id,l.label link_label,c.label chart_label,
  array(select p.id::text from otos.pages p where p.song=s.id order by p.position) pages,
- (select jsonb_object_agg(p.id,jsonb_build_array(u.width,u.height)) from otos.pages p join otos.uploads u on u.id=p.id where p.song=s.id) page_sizes,
- (select count(*)::int from otos.likes where song=s.library_id) likes,
- exists(select 1 from otos.likes where song=s.library_id and member=$2) liked from otos.songs s
+ (select jsonb_object_agg(p.id,jsonb_build_array(u.width,u.height)) from otos.pages p join otos.uploads u on u.id=p.id where p.song=s.id) page_sizes
+ from otos.songs s
  join otos.member_sets ms on ms.id=s.setlist and ms.member=$2
  left join otos.library_links l on l.id=s.link_id left join otos.library_charts c on c.id=s.chart_id
  where s.setlist=$1 order by s.position`,

@@ -99,7 +99,6 @@ export default async function SetPage({ params }: Props) {
             .slice(0, 120),
           pages: s.pages.length,
           audio: !!s.listening_url,
-          likes: s.likes,
           editable: manager || user?.id === s.owner,
         }))}
       />

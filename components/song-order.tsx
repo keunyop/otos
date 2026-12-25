@@ -21,7 +21,6 @@ type Item = {
   cue: string;
   pages: number;
   audio: boolean;
-  likes: number;
   editable: boolean;
 };
 

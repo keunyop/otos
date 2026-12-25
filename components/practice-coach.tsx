@@ -18,7 +18,6 @@ import styles from "./practice.module.css";
 type Options = {
   audio: TakeAudio;
   id: string;
-  aiReady: boolean;
   quiet: boolean;
   start: number;
   end: number;
@@ -34,30 +33,18 @@ export function Coach(props: Options) {
       </h3>
       {user ? (
         <MemberReview key={user.id} {...props} member={user.id} />
-      ) : props.aiReady ? (
+      ) : (
         <button className="outline" onClick={() => run()}>
           Sign in for AI feedback
         </button>
-      ) : (
-        <Offline />
       )}
     </section>
-  );
-}
-
-function Offline() {
-  return (
-    <p className={styles.tip}>
-      AI feedback isn’t connected yet. The pulse, levels and practice loops work
-      on this device.
-    </p>
   );
 }
 
 function MemberReview({
   audio,
   id,
-  aiReady,
   quiet,
   start,
   end,
@@ -165,25 +152,25 @@ function MemberReview({
   if (loading) return <small>Checking for saved feedback…</small>;
   return (
     <>
-      {review && (
+      {review && !options && (
         <div tabIndex={-1} ref={report}>
           <Report review={review} listen={listen} />
           <small>
             {saved
-              ? "Latest feedback saved on this device for your account."
-              : "This report is only available while this window is open."}
+              ? "Saved privately on this device."
+              : "Only available while this window is open."}
           </small>
           <div className="actions">
-            {aiReady && (
-              <button
-                className="outline"
-                disabled={busy}
-                aria-expanded={options}
-                onClick={() => setOptions(!options)}
-              >
-                {options ? "Cancel" : "New review"}
-              </button>
-            )}
+            <button
+              className="outline"
+              disabled={busy}
+              onClick={() => {
+                setOptions(true);
+                setError("");
+              }}
+            >
+              New review
+            </button>
             {saved && (
               <button
                 className="textBtn danger"
@@ -196,62 +183,69 @@ function MemberReview({
           </div>
         </div>
       )}
-      {!aiReady ? (
-        <Offline />
-      ) : (
-        (!review || options) && (
-          <>
-            <div className={styles.options}>
-              <label>
-                Focus
-                <select
-                  aria-label="Focus"
-                  value={focus}
-                  disabled={busy}
-                  onChange={(e) => setFocus(e.target.value as Focus)}
-                >
-                  {Object.entries(focuses).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Language
-                <select
-                  aria-label="Language"
-                  value={language}
-                  disabled={busy}
-                  onChange={(e) => setLanguage(e.target.value as Language)}
-                >
-                  <option>English</option>
-                  <option value="Korean">한국어</option>
-                </select>
-              </label>
-            </div>
-            <p className={styles.tip}>
-              This sends the selected audio to OpenAI. Only send it with the
-              band’s permission.{" "}
-              {review && "A new report replaces the one on this device."}
+      {(!review || options) && (
+        <>
+          <div className={styles.options}>
+            <label>
+              Focus
+              <select
+                aria-label="Focus"
+                value={focus}
+                disabled={busy}
+                onChange={(e) => setFocus(e.target.value as Focus)}
+              >
+                {Object.entries(focuses).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Language
+              <select
+                aria-label="Language"
+                value={language}
+                disabled={busy}
+                onChange={(e) => setLanguage(e.target.value as Language)}
+              >
+                <option>English</option>
+                <option value="Korean">한국어</option>
+              </select>
+            </label>
+          </div>
+          <p className={styles.tip}>
+            With your band’s permission, send this passage to OpenAI. Feedback
+            stays private.
+            {review && " This replaces your saved feedback."}
+          </p>
+          <button
+            className="primary wide"
+            disabled={busy || quiet}
+            onClick={analyze}
+          >
+            {busy
+              ? "Listening to your take…"
+              : `Analyze with AI · ${clock(start)} – ${clock(end)}`}
+          </button>
+          {busy && (
+            <p role="status">
+              Keep this window open until the review finishes.
             </p>
+          )}
+          {review && (
             <button
-              className="primary wide"
-              disabled={busy || quiet}
-              onClick={analyze}
+              className="textBtn"
+              disabled={busy}
+              onClick={() => {
+                setError("");
+                setOptions(false);
+              }}
             >
-              {busy
-                ? "Listening to your take…"
-                : `Analyze with AI · ${clock(start)} – ${clock(end)}`}
+              Back to feedback
             </button>
-            {busy && (
-              <p role="status">
-                Keep this window open for feedback. Closing it cancels the
-                request.
-              </p>
-            )}
-          </>
-        )
+          )}
+        </>
       )}
       {error && <p role="alert">{error}</p>}
     </>
@@ -268,53 +262,52 @@ function Report({
   const { feedback, start, end, focus, language } = review;
   const [copied, setCopied] = useState<"done" | "error">();
   useEffect(() => setCopied(undefined), [review]);
-  const plan = [feedback.drill, feedback.check].join("\n");
+  const ko = language === "Korean";
+  const plan = [
+    ...feedback.moments.map(
+      (item) => clock(start + item.second) + "  " + item.tryNext,
+    ),
+    feedback.drill,
+    feedback.check,
+  ].join("\n");
   return (
-    <div className={styles.report}>
+    <div className={styles.report} lang={ko ? "ko" : "en"}>
       <small>
         {focuses[focus]} · {clock(start)} – {clock(end)}
       </small>
-      {feedback.strength && (
-        <p lang={language === "Korean" ? "ko" : "en"}>{feedback.strength}</p>
+      {feedback.moments.length > 0 && (
+        <h4>{ko ? "여기부터 맞춰 보세요" : "Practice these spots"}</h4>
       )}
+      {feedback.moments.map((item, i) => {
+        const time = clock(start + item.second);
+        return (
+          <div className={styles.moment} key={i}>
+            <button
+              className={styles.cue}
+              aria-label={ko ? time + " 구간 반복" : "Loop at " + time}
+              onClick={() => listen(start + item.second)}
+            >
+              <Repeat2 size={16} />
+              {time}
+            </button>
+            <div>
+              <p>{item.heard}</p>
+              <strong>{item.tryNext}</strong>
+            </div>
+          </div>
+        );
+      })}
       {feedback.limitation && (
         <p className={styles.tip}>{feedback.limitation}</p>
       )}
-      {feedback.moments.length > 0 && (
-        <>
-          <h4>Listen again</h4>
-          <small>
-            Times are approximate. Each loop starts up to 3 seconds early.
-          </small>
-        </>
-      )}
-      {feedback.moments.map((item, i) => (
-        <div className={styles.moment} key={i}>
-          <button
-            className={styles.cue}
-            onClick={() => listen(start + item.second)}
-          >
-            <Repeat2 size={16} />
-            {clock(start + item.second)}
-          </button>
-          <div lang={language === "Korean" ? "ko" : "en"}>
-            <p>{item.heard}</p>
-            <strong>{item.tryNext}</strong>
-          </div>
-        </div>
-      ))}
-      <div className={styles.plan} lang={language === "Korean" ? "ko" : "en"}>
-        <h4>{language === "Korean" ? "다음 합주 연습" : "Next rehearsal"}</h4>
+      <div className={styles.plan}>
+        <h4>{ko ? "다음 연습" : "Next practice"}</h4>
         <p>{feedback.drill}</p>
-        <h4>
-          {language === "Korean"
-            ? "다시 녹음할 때 확인할 점"
-            : "Check your next take"}
-        </h4>
-        <p>{feedback.check}</p>
+        <p>
+          <strong>{ko ? "확인할 점" : "Listen for"}</strong> {feedback.check}
+        </p>
         <button
           className="textBtn"
-          lang="en"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(plan);
@@ -325,7 +318,13 @@ function Report({
           }}
         >
           {copied === "done" ? <Check /> : <Copy />}
-          {copied === "done" ? "Plan copied" : "Copy practice plan"}
+          {copied === "done"
+            ? ko
+              ? "복사됨"
+              : "Copied"
+            : ko
+              ? "연습 계획 복사"
+              : "Copy practice plan"}
         </button>
         {copied === "error" && (
           <textarea
@@ -336,6 +335,11 @@ function Report({
           />
         )}
       </div>
+      {feedback.strength && (
+        <p>
+          <strong>{ko ? "잘한 점" : "Keep doing"}</strong> {feedback.strength}
+        </p>
+      )}
     </div>
   );
 }

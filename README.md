@@ -37,7 +37,7 @@ Run `npm run build` first. Use a fresh, disposable PostgreSQL cluster listening 
 
 ## Practice review
 
-Open a song’s practice recordings and choose **Analyze take** on a local or shared recording. The browser decodes a mono preview, estimates a repeating pulse, compares the levels of adjacent two-second blocks and lets you loop a passage. These tools work without an API key. Pulse estimates may reflect a subdivision. Level changes also reflect microphone placement and recording gain.
+In **Practice recordings**, choose **Record** or **Import file**. Recordings stay on this device until you choose **Share with band**. Open **Review** to loop a passage. **Tempo & volume** shows an estimated pulse and a volume change or peak. These tools work without an API key. The pulse may reflect a subdivision. Microphone placement and recording gain affect volume readings.
 
 AI coaching is disabled by default. To enable it, set both `OTOS_AI_REVIEW_ENABLED=true` and `OPENAI_API_KEY` in the server environment, then restart or redeploy. The API project needs access to [GPT-6.3 Astra audio understanding](https://developers.openai.com/api/docs/guides/audio-understanding). Keep the key out of client code. Practice review uses the same database as the rest of the app.
 

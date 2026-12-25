@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "./session";
 import { action, message } from "./client";
-import { TakePlayer } from "./practice-review";
+import { Users } from "lucide-react";
 import { saveReview, type Take } from "@/lib/takes";
 import { maxRecordingBytes } from "@/lib/recording-file";
 export type CloudTake = {
@@ -12,7 +12,7 @@ export type CloudTake = {
   uploader: string;
   recordedAt: string;
 };
-export function UploadTake({ take, saved }: { take: Take; saved: boolean }) {
+export function UploadTake({ take }: { take: Take }) {
   const { run } = useSession(),
     router = useRouter(),
     [busy, setBusy] = useState(false),
@@ -58,71 +58,55 @@ export function UploadTake({ take, saved }: { take: Take; saved: boolean }) {
   }
   return (
     <>
-      <button
-        className="outline"
-        disabled={busy || saved}
-        onClick={() => run(upload)}
-      >
-        {saved
-          ? "Shared with members"
-          : busy
-            ? "Uploading…"
-            : "Upload for members"}
+      <button className="outline" disabled={busy} onClick={() => run(upload)}>
+        <Users />
+        {busy ? "Sharing…" : "Share with band"}
       </button>
       {error && <small role="alert">{error}</small>}
     </>
   );
 }
-export function CloudTakes({
-  title,
-  aiReady,
+
+export function RemoveSharedTake({
   song,
-  takes,
+  shared,
+  local,
 }: {
-  title: string;
-  aiReady: boolean;
   song: string;
-  takes: CloudTake[];
+  shared: CloudTake;
+  local: boolean;
 }) {
-  const { user } = useSession();
-  const router = useRouter(),
-    [error, setError] = useState("");
-  if (!takes.length) return null;
+  const router = useRouter();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function remove() {
+    if (
+      !confirm(
+        local
+          ? "Remove this recording for everyone in the band? Your device copy will stay."
+          : "Delete this recording for everyone in the band?",
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      await action("delete-audio", { song, id: shared.id });
+      if (!local)
+        await saveReview(shared.id, shared.owner, null).catch(() => {});
+      router.refresh();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <section>
-      <h3>Band recordings</h3>
-      <ul>
-        {takes.map((t) => (
-          <li key={t.id}>
-            <strong>{t.uploader}</strong> <small>{t.recordedAt}</small>
-            <TakePlayer
-              id={t.id}
-              src={"/api/recording/" + t.id}
-              title={title}
-              aiReady={aiReady}
-            >
-              {t.owner === user?.id && (
-                <button
-                  className="textBtn danger"
-                  onClick={async () => {
-                    if (!confirm("Delete this cloud recording?")) return;
-                    try {
-                      await action("delete-audio", { song, id: t.id });
-                      await saveReview(t.id, t.owner, null).catch(() => {});
-                      router.refresh();
-                    } catch (e) {
-                      setError(message(e));
-                    }
-                  }}
-                >
-                  Delete cloud copy
-                </button>
-              )}
-            </TakePlayer>
-          </li>
-        ))}
-      </ul>
-      {error && <p role="alert">{error}</p>}
-    </section>
+    <>
+      <button className="textBtn danger" disabled={busy} onClick={remove}>
+        {busy ? "Removing…" : "Remove from band"}
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </>
   );
 }

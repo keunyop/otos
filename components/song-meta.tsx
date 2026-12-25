@@ -8,7 +8,7 @@ export function SongMeta({
 }: {
   pages: number;
   audio: boolean;
-  likes: number;
+  likes?: number;
   versions?: { links: number; charts: number };
 }) {
   return (
