@@ -348,14 +348,19 @@ function Report({
             <div>
               {difference && (
                 <small>
-                  {difference.withinTake
-                    ? ko
-                      ? "추정"
-                      : "Estimated"
-                    : ko
-                      ? "기기 측정"
-                      : "Measured"}{" "}
-                  · {describeDifference(difference, ko, start)}
+                  {!difference.part && (
+                    <>
+                      {difference.withinTake
+                        ? ko
+                          ? "추정"
+                          : "Estimated"
+                        : ko
+                          ? "기기 측정"
+                          : "Measured"}{" "}
+                      ·{" "}
+                    </>
+                  )}
+                  {describeDifference(difference, ko, start)}
                 </small>
               )}
               <p>{item.heard}</p>

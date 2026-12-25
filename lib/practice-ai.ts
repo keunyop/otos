@@ -3,7 +3,7 @@ import type { Feedback, Focus, Language } from "./practice";
 import type { Difference } from "./compare-takes";
 
 // Only bounded, clip-relative measurements cross the network. Never accept
-// labels, filenames or arbitrary instructions from a reference recording.
+// free-form labels, filenames or arbitrary instructions from a reference recording.
 export function readDifferences(
   raw: string,
   seconds: number,
@@ -12,6 +12,7 @@ export function readDifferences(
   const item = z
     .strictObject({
       withinTake: z.literal(true).optional(),
+      part: z.enum(["guitar", "voice"]).optional(),
       basis: z.enum(["pulse", "chord"]).optional(),
       peer: z.int().min(0).lt(seconds).optional(),
       kind: z.enum(["timing", "pitch"]),
@@ -23,6 +24,7 @@ export function readDifferences(
     .refine(
       (d) =>
         d.until > d.second &&
+        (!d.part || d.withinTake === true) &&
         (d.basis
           ? d.withinTake &&
             (d.kind === "timing"
@@ -93,7 +95,11 @@ export function analysisRequest(
   const evidence = differences
     ?.map(
       (d) =>
-        `At second ${d.second} until ${d.until}, ${d.count} prominent melody notes ` +
+        `At second ${d.second} until ${d.until}, ` +
+        (d.part
+          ? `likely part from note timbre: ${d.part === "voice" ? "vocals" : "guitar"}. `
+          : "") +
+        `${d.count} prominent notes ` +
         (d.kind === "timing"
           ? `start about ${Math.abs(d.delta)} ms ${d.delta > 0 ? "late" : "early"}`
           : `sound ${Math.abs(d.delta)} semitone(s) ${d.delta > 0 ? "higher" : "lower"}`) +
@@ -121,11 +127,11 @@ ${
   evidence
     ? `${
         differences?.[0].withinTake
-          ? "Only this recording was used. These on-device estimates flag possible differences, not proven mistakes. Syncopation, passing tones or intentional harmony can explain them. Mention this briefly in limitation. Never suggest a separate recording or a score. For timing, count with the beat and check the entry. For an inferred chord, suggest holding the backing chord and slowly matching the melody to it by ear. Only compare two phrases if a matching second is explicitly given. Do not claim isolated tracks or identify a singer or instrument from these estimates."
+          ? "Only this recording was used. These on-device estimates flag possible differences, not proven mistakes. Syncopation, passing tones or intentional harmony can explain them. Mention this briefly in limitation. Never suggest a separate recording or a score. For timing, count with the beat and check the entry. For an inferred chord, suggest holding the backing chord and slowly matching the melody to it by ear. Only compare two phrases if a matching second is explicitly given. Never claim isolated tracks. A likely part is a tentative timbre match for those notes, not the identity of a performer. When it fits the audio, use that part name in heard and tailor the exercise to it. If unclear or contradicted, stay neutral and mention the uncertainty in limitation."
           : "The player selected a reference take. The following are approximate measurements computed on the device, relative to that reference. The reference audio is not included."
       }
 ${evidence}
-Give one moment per measurement in order with its exact start second. The UI shows the measured direction and numbers. In heard, explain in plain words how this difference can sound in the mix, without repeating numbers. Do not guess the instrument, cause or blame. In tryNext, give a practical way to correct that difference. Do not add other issues. A different arrangement may be intentional.`
+Give one moment per measurement in order with its exact start second. The UI shows the measured direction and numbers. In heard, explain in plain words how this difference can sound in the mix, without repeating numbers. Without a part estimate, only name a part (vocals, guitar, keys, bass, drums or another instrument) if the affected sound is distinct in the mix. Never infer a part from the error type or blame anyone. Do not name the comparison beat or chord as the source of the issue. In tryNext, give a practical way to correct that difference. Do not add other issues. A different arrangement may be intentional.`
     : "Choose the one most useful moment to rehearse. Add a second only for a different, clear issue. For each give the approximate whole second from the START of THIS clip. In heard, say what changed relative to the other parts. In tryNext, tell the band exactly what to do on the next pass. Name a part only if distinguishable."
 }
 Never refer to yourself, your hands or unseen gestures. Use a count-in or an audible beat as the cue. For Korean, use natural 해요체 and familiar rehearsal language. Say '속으로 박자를 세세요' rather than '속박', and name the person giving the cue. Prefer short direct verbs. Avoid stiff translations, jargon and vague requests to listen harder.

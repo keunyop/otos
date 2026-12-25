@@ -15,10 +15,11 @@ function ensemble({
   drums = true,
   backing = true,
   fills = false,
+  parts,
 } = {}) {
   const sr = 16000;
   const samples = new Float32Array(Math.ceil(sr * (step * 22 + offset)));
-  function add(at, duration, pitch, level, pluck = false) {
+  function add(at, duration, pitch, level, pluck = false, source) {
     const f = 440 * 2 ** ((pitch - 69) / 12);
     for (let i = 0; i < sr * duration; i++) {
       const t = i / sr,
@@ -26,6 +27,29 @@ function ensemble({
       const env =
         Math.min(1, t / 0.009, (duration - t) / 0.035) *
         (pluck ? Math.exp(-t * 3) : 1);
+      if (source) {
+        const voice = source === "voice";
+        const p = voice ? a + 0.65 * Math.sin(2 * Math.PI * t * 5.5) : a;
+        const sound = voice
+          ? Math.sin(p) +
+            0.62 * Math.sin(2 * p) +
+            0.44 * Math.sin(3 * p) +
+            0.2 * Math.sin(4 * p)
+          : Math.exp(-2.6 * t) *
+            (Math.sin(p) +
+              0.43 * Math.sin(2 * p) +
+              0.27 * Math.sin(3 * p) +
+              Math.exp(-5 * t) *
+                (0.21 * Math.sin(4 * p) +
+                  0.14 * Math.sin(5 * p) +
+                  0.11 * Math.sin(6 * p) +
+                  0.085 * Math.sin(7 * p)));
+        samples[Math.round(at * sr) + i] +=
+          level *
+          sound *
+          Math.min(1, t / (voice ? 0.04 : 0.004), (duration - t) / 0.025);
+        continue;
+      }
       samples[Math.round(at * sr) + i] +=
         level *
         env *
@@ -73,10 +97,11 @@ function ensemble({
   ])
     add(
       offset + beat * step + (beat >= 5 && beat <= 8 ? lag : 0),
-      step * 0.42,
+      step * (parts?.timing === "voice" ? 0.48 : 0.42),
       root + key,
       0.18,
       true,
+      parts?.timing,
     );
   for (const [beat, key, length] of [
     [12, 24, 1],
@@ -84,7 +109,14 @@ function ensemble({
     [13.5, 31, 1.5],
     [15, 34, 0.85],
   ])
-    add(offset + beat * step, length * step, root + key + shift, 0.14);
+    add(
+      offset + beat * step,
+      length * step,
+      root + key + shift,
+      parts?.pitch ? 0.16 : 0.14,
+      false,
+      parts?.pitch,
+    );
   if (fills) add(offset + step * 13.12, 0.24, root + 43, 0.275, true);
   return samples;
 }
@@ -154,6 +186,44 @@ test("follows the lead through a high fill and softer intervening drum hits", as
     assert.ok(Math.abs(mix.pitch.second - 12 * step) < 1);
   }
 });
+test("attributes the actual notes, including exchanged parts and indistinct tones", async () => {
+  for (const parts of [
+    { timing: "guitar", pitch: "voice" },
+    { timing: "voice", pitch: "guitar" },
+    undefined,
+  ]) {
+    const mix = await ensembleDifferences(
+      ensemble({ step: 0.76, lag: 0.16, shift: -1, parts }),
+    );
+    for (const kind of ["timing", "pitch"]) {
+      assert.ok(mix[kind], JSON.stringify({ parts, mix }));
+      assert.equal(
+        mix[kind].part,
+        parts?.[kind],
+        JSON.stringify({ parts, mix }),
+      );
+    }
+    const data = Object.values(mix);
+    assert.deepEqual(readDifferences(JSON.stringify(data), 18), data);
+    const req = analysisRequest(
+      Buffer.of(1),
+      "audio/pcm",
+      18,
+      "band",
+      "Korean",
+      data,
+    );
+    const labels = [
+      ...req.instructions.matchAll(/likely part from note timbre: (\w+)/g),
+    ].map((m) => m[1]);
+    assert.deepEqual(
+      labels,
+      parts
+        ? Object.values(parts).map((p) => (p === "voice" ? "vocals" : p))
+        : [],
+    );
+  }
+});
 test("rejects invented or contradictory evidence before reserving an AI request", () => {
   const d = {
     kind: "pitch",
@@ -166,6 +236,8 @@ test("rejects invented or contradictory evidence before reserving an AI request"
   };
   for (const extra of [
     { basis: "unknown" },
+    { part: "someone" },
+    { part: "voice", basis: undefined, withinTake: undefined },
     { basis: "pulse" },
     { peer: 8 },
     { withinTake: undefined },

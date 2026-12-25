@@ -1,9 +1,11 @@
+import { sourceHint } from "./timbre.ts";
 import { ensembleDifferences } from "./ensemble.ts";
 // Compare the most prominent pitched line in two takes of the same arrangement.
 // Input is the same 16 kHz mono PCM used for playback. Times below are 10 ms frames.
 type Note = { at: number; end: number; key: number; power: number };
 export type Difference = {
   withinTake?: true;
+  part?: "guitar" | "voice";
   basis?: "pulse" | "chord";
   peer?: number; // Start of the matching passage in this clip (pitch only).
   kind: "timing" | "pitch";
@@ -81,7 +83,7 @@ function median(values: number[]) {
 
 // Look for a temporary phase change, bounded by a stable lead-in and a
 // return to that pulse. A new tempo or a steady offbeat is not an error.
-function timingShift(notes: Note[]) {
+function timingShift(notes: Note[], samples: Float32Array) {
   let best: Difference | undefined;
   for (let i = 4; i < notes.length - 3; i++) {
     const origin = notes[i - 4].at;
@@ -115,6 +117,10 @@ function timingShift(notes: Note[]) {
       if (!best || count > best.count) {
         best = {
           kind: "timing",
+          ...sourceHint(
+            samples,
+            notes.slice(i, i + count).map((n) => ({ ...n, key: n.key + 54 })),
+          ),
           withinTake: true,
           count,
           delta: Math.round(drift) * 10,
@@ -130,7 +136,7 @@ function timingShift(notes: Note[]) {
 // A repeat is evidence only when the intervals and rhythm match, with
 // unchanged notes around it. Use the rest of the take to break symmetry
 // between two versions. Never assume the first pass is the correct one.
-function pitchShift(notes: Note[]) {
+function pitchShift(notes: Note[], samples: Float32Array) {
   let best: Difference | undefined;
   const support = new Array<number>(12).fill(0);
   for (const note of notes) support[note.key % 12]++;
@@ -172,6 +178,10 @@ function pitchShift(notes: Note[]) {
       const [changed, peer] = margin > 0 ? [right, left] : [left, right];
       best = {
         kind: "pitch",
+        ...sourceHint(
+          samples,
+          changed.map((n) => ({ ...n, key: n.key + 54 })),
+        ),
         withinTake: true,
         count,
         delta: margin > 0 ? shift : -shift,
@@ -190,8 +200,8 @@ export async function inspectTake(
 ): Promise<Difference[]> {
   const notes = await melody(samples, signal);
   const seconds = samples.length / 16000;
-  const timing = timingShift(notes),
-    pitch = pitchShift(notes);
+  const timing = timingShift(notes, samples),
+    pitch = pitchShift(notes, samples);
   const mix =
     timing && pitch ? undefined : await ensembleDifferences(samples, signal);
   return [timing ?? mix?.timing, pitch ?? mix?.pitch]

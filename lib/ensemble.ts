@@ -1,53 +1,9 @@
 import type { Difference } from "./compare-takes";
 
-// One shared STFT for percussive attacks, low sustained notes and pitched
-// partials. 16 kHz mono, 10 ms hop. Retain features, not isolated recordings.
-const size = 2048,
-  hop = 160;
-const hann = Float64Array.from(
-  { length: size },
-  (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size),
-);
-const cos = hann.map((_, i) => Math.cos((2 * Math.PI * i) / size));
-const sin = hann.map((_, i) => -Math.sin((2 * Math.PI * i) / size));
-const rev = Uint16Array.from(hann, (_, i) => {
-  let n = 0;
-  for (let k = 1; k < size; k *= 2) {
-    n = n * 2 + (i & 1);
-    i >>= 1;
-  }
-  return n;
-});
-const bin = (key: number) => (440 * 2 ** ((key - 69) / 12) * size) / 16000;
+import { size, hop, bin, spectrum, median, sourceHint } from "./timbre.ts";
 const partials = Array.from({ length: 32 }, (_, i) =>
   [1, 2, 3].map((h) => Math.round(bin(i + 52) * h)),
 );
-function spectrum(
-  samples: Float32Array,
-  at: number,
-  re: Float64Array,
-  im: Float64Array,
-) {
-  im.fill(0);
-  for (let i = 0; i < size; i++)
-    re[rev[i]] = (samples[at + i - size / 2] ?? 0) * hann[i];
-  for (let half = 1; half < size; half *= 2) {
-    const step = size / (2 * half);
-    for (let base = 0; base < size; base += 2 * half) {
-      for (let i = base, k = 0; i < base + half; i++, k += step) {
-        const j = i + half;
-        const r = cos[k] * re[j] - sin[k] * im[j],
-          s = sin[k] * re[j] + cos[k] * im[j];
-        re[j] = re[i] - r;
-        im[j] = im[i] - s;
-        re[i] += r;
-        im[i] += s;
-      }
-    }
-  }
-  for (let i = 0; i < size / 2; i++) re[i] = Math.sqrt(re[i] ** 2 + im[i] ** 2);
-}
-
 type Frame = {
   air: number;
   bass: number;
@@ -55,14 +11,10 @@ type Frame = {
   key: number;
   strength: number;
   attack: number;
+  attackKey: number;
   salience: Float32Array;
   chord: Float32Array;
 };
-function median(values: number[]) {
-  values.sort((a, b) => a - b);
-  const mid = values.length >> 1;
-  return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
-}
 async function features(samples: Float32Array, signal?: AbortSignal) {
   const re = new Float64Array(size),
     im = re.slice();
@@ -83,7 +35,8 @@ async function features(samples: Float32Array, signal?: AbortSignal) {
     const salience = new Float32Array(partials.length);
     let key = 0,
       strength = 0,
-      attack = 0;
+      attack = 0,
+      attackKey = 0;
     for (let i = 0; i < partials.length; i++) {
       const [a, b, c] = partials[i];
       const h = re[a] * re[b] * re[c];
@@ -96,8 +49,10 @@ async function features(samples: Float32Array, signal?: AbortSignal) {
       // pitched attack. Broadband percussion alone has no stable pitch.
       if (t >= 6 && re[a] > prev[a] && re[b] > prev[b] && re[c] > prev[c]) {
         const rise = (re[a] - prev[a]) * (re[b] - prev[b]) * (re[c] - prev[c]);
-        if (rise > attack && re[a] > re[a - 2] && re[a] > re[a + 2])
+        if (rise > attack && re[a] > re[a - 2] && re[a] > re[a + 2]) {
           attack = rise;
+          attackKey = i + 52;
+        }
       }
     }
     let peak = 5;
@@ -132,6 +87,7 @@ async function features(samples: Float32Array, signal?: AbortSignal) {
       key,
       strength: Math.cbrt(strength),
       attack: Math.cbrt(attack),
+      attackKey,
       salience,
       chord,
     });
@@ -188,7 +144,10 @@ function pulse(transients: number[], air: number[]) {
   return step;
 }
 
-function percussionTiming(frames: Frame[]): Difference | undefined {
+function percussionTiming(
+  frames: Frame[],
+  samples: Float32Array,
+): Difference | undefined {
   const air = frames.map((f) => f.air);
   const peakAir = Math.max(...air);
   // Reinforce softer percussion coinciding with a low-frequency attack.
@@ -292,6 +251,10 @@ function percussionTiming(frames: Frame[]): Difference | undefined {
       best = {
         withinTake: true,
         basis: "pulse",
+        ...sourceHint(
+          samples,
+          group.map(({ at }) => ({ at, key: frames[at + 3].attackKey })),
+        ),
         kind: "timing",
         second: Math.max(0, Math.round((start.at - Math.max(lag, 0)) / 100)),
         until: Math.round((last + step / 2) / 100),
@@ -336,7 +299,10 @@ function foreground(frames: Frame[], floor: number) {
   );
 }
 
-function chordPitch(frames: Frame[]): Difference | undefined {
+function chordPitch(
+  frames: Frame[],
+  samples: Float32Array,
+): Difference | undefined {
   const floor = Math.max(...frames.map((f) => f.low)) * 0.09;
   const line = foreground(frames, floor);
   let best: Difference | undefined;
@@ -408,6 +374,7 @@ function chordPitch(frames: Frame[]): Difference | undefined {
         best = {
           withinTake: true,
           basis: "chord",
+          ...sourceHint(samples, notes),
           kind: "pitch",
           count: notes.length,
           delta: directions[0],
@@ -424,5 +391,8 @@ export async function ensembleDifferences(
   signal?: AbortSignal,
 ) {
   const frames = await features(samples, signal);
-  return { timing: percussionTiming(frames), pitch: chordPitch(frames) };
+  return {
+    timing: percussionTiming(frames, samples),
+    pitch: chordPitch(frames, samples),
+  };
 }
