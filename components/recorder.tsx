@@ -1,10 +1,43 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { UploadTake, CloudTakes, type CloudTake } from "./cloud-recordings";
-import { Mic, Square } from "lucide-react";
+import { FileAudio, Mic, Square } from "lucide-react";
+import { recordingBlob } from "@/lib/recording-file";
 import { takesFor, writeTake, type Take } from "@/lib/takes";
 import { TakePlayer } from "./practice-review";
 import { useSession } from "./session";
+
+// Probe a local object URL without decoding a full rehearsal into memory.
+async function checkPlayback(audio: Blob) {
+  const player = document.createElement("video");
+  const url = URL.createObjectURL(audio);
+  let timer: number | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const fail = () =>
+        reject(
+          Error(
+            "This browser could not play the recording. Choose another audio file.",
+          ),
+        );
+      timer = window.setTimeout(fail, 15000);
+      player.onerror = fail;
+      player.onloadedmetadata = () => {
+        if (player.videoWidth || player.videoHeight)
+          reject(Error("Choose an audio-only recording without video."));
+        else resolve();
+      };
+      player.preload = "metadata";
+      player.src = url;
+    });
+  } finally {
+    window.clearTimeout(timer);
+    player.onerror = player.onloadedmetadata = null;
+    player.removeAttribute("src");
+    player.load();
+    URL.revokeObjectURL(url);
+  }
+}
 
 function Recording({
   aiReady,
@@ -83,10 +116,11 @@ export function Recorder({
   const { user, run } = useSession();
   const [takes, setTakes] = useState<Take[]>([]),
     [error, setError] = useState(""),
-    [phase, setPhase] = useState<"idle" | "asking" | "recording" | "saving">(
-      "idle",
-    );
+    [phase, setPhase] = useState<
+      "idle" | "asking" | "recording" | "saving" | "importing"
+    >("idle");
   const [seconds, setSeconds] = useState(0);
+  const picker = useRef<HTMLInputElement>(null);
   const live = useRef(false),
     rec = useRef<MediaRecorder | null>(null),
     busy = useRef(false);
@@ -130,6 +164,30 @@ export function Recorder({
       window.removeEventListener("beforeunload", warn);
     };
   }, [phase]);
+  async function importRecording(file: File) {
+    if (busy.current) return;
+    busy.current = true;
+    setPhase("importing");
+    setError("");
+    try {
+      const audio = await recordingBlob(file);
+      await checkPlayback(audio);
+      if (!live.current) return;
+      const take = { id: crypto.randomUUID(), song, time: Date.now(), audio };
+      await writeTake(take);
+      if (live.current) setTakes((prev) => [take, ...prev]);
+    } catch (e) {
+      if (live.current)
+        setError(
+          e instanceof Error && !(e instanceof DOMException)
+            ? e.message
+            : "Could not import this recording. Check the file and available device storage.",
+        );
+    } finally {
+      busy.current = false;
+      if (live.current) setPhase("idle");
+    }
+  }
   async function start() {
     if (busy.current) return;
     setError("");
@@ -231,8 +289,8 @@ export function Recorder({
     <section className="rehearsal" id="practice">
       <h2>Practice recordings</h2>
       <p>
-        Record on this device, then analyze a take to check the pulse, listen
-        for changes and loop a passage. {aiReady && "AI feedback is optional."}
+        Record or import a take. It stays on this device until you choose to
+        share it{aiReady ? " or send it for AI feedback" : ""}.
       </p>
 
       {phase === "recording" ? (
@@ -250,14 +308,40 @@ export function Recorder({
           {String(seconds % 60).padStart(2, "0")}
         </button>
       ) : (
-        <button className="outline" disabled={phase !== "idle"} onClick={start}>
-          <Mic />
-          {phase === "asking"
-            ? "Waiting for microphone…"
-            : phase === "saving"
-              ? "Saving recording…"
-              : "Record"}
-        </button>
+        <div className="actions">
+          <button
+            className="outline"
+            disabled={phase !== "idle"}
+            onClick={start}
+          >
+            <Mic />
+            {phase === "asking"
+              ? "Waiting for microphone…"
+              : phase === "saving"
+                ? "Saving recording…"
+                : "Record"}
+          </button>
+          <input
+            hidden
+            type="file"
+            ref={picker}
+            accept=".m4a,.mp4,.webm,.ogg,.opus,.oga,audio/mp4,audio/ogg,audio/webm"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importRecording(file);
+            }}
+          />
+          <button
+            className="outline"
+            disabled={phase !== "idle"}
+            onClick={() => picker.current?.click()}
+          >
+            <FileAudio />
+            {phase === "importing" ? "Importing…" : "Import recording"}
+          </button>
+          <small>M4A, WebM or Ogg · 256 MB max · 20 MB for analysis</small>
+        </div>
       )}
       {error && <p role="alert">{error}</p>}
       <ul>

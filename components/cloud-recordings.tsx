@@ -5,6 +5,7 @@ import { useSession } from "./session";
 import { action, message } from "./client";
 import { TakePlayer } from "./practice-review";
 import { saveReview, type Take } from "@/lib/takes";
+import { maxRecordingBytes } from "@/lib/recording-file";
 export type CloudTake = {
   id: string;
   owner: string;
@@ -21,7 +22,7 @@ export function UploadTake({ take, saved }: { take: Take; saved: boolean }) {
     setError("");
     try {
       const mime = take.audio.type.split(";")[0].toLowerCase();
-      if (take.audio.size > 256 * 1024 * 1024)
+      if (take.audio.size > maxRecordingBytes)
         throw Error("Choose a recording under 256 MB.");
       const hash = await crypto.subtle.digest(
         "SHA-256",

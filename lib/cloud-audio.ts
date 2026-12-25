@@ -5,6 +5,11 @@ import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { Bucket, s3 } from "./storage";
 import { need, rows, uuid } from "./db";
 import { maxTakeBytes } from "./practice";
+import {
+  maxRecordingBytes,
+  recordingType,
+  recordingTypes,
+} from "./recording-file";
 type AudioRow = {
   id: string;
   object_key: string;
@@ -37,11 +42,11 @@ export async function audioAction(
       checksum = body.checksum;
     need(
       typeof mime === "string" &&
-        ["audio/webm", "audio/mp4", "audio/ogg"].includes(mime) &&
+        recordingTypes.includes(mime) &&
         typeof size === "number" &&
         Number.isInteger(size) &&
         size > 0 &&
-        size <= 256 * 1024 * 1024,
+        size <= maxRecordingBytes,
       400,
       "Choose a recording under 256 MB in WebM, MP4 or Ogg format.",
     );
@@ -108,11 +113,7 @@ export async function audioAction(
   );
   const bytes = Buffer.from(await sample.Body!.transformToByteArray());
   need(
-    r.mime === "audio/webm"
-      ? bytes.subarray(0, 4).toString("hex") === "1a45dfa3"
-      : r.mime === "audio/ogg"
-        ? bytes.toString("ascii", 0, 4) === "OggS"
-        : bytes.toString("ascii", 4, 8) === "ftyp",
+    recordingType(bytes) === r.mime,
     400,
     "This audio format could not be verified.",
   );
