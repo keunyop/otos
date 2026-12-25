@@ -12,6 +12,7 @@ export function readDifferences(
   const item = z
     .strictObject({
       withinTake: z.literal(true).optional(),
+      basis: z.enum(["pulse", "chord"]).optional(),
       peer: z.int().min(0).lt(seconds).optional(),
       kind: z.enum(["timing", "pitch"]),
       second: z.int().min(0).lt(seconds),
@@ -22,7 +23,13 @@ export function readDifferences(
     .refine(
       (d) =>
         d.until > d.second &&
-        (d.withinTake && d.kind === "pitch"
+        (d.basis
+          ? d.withinTake &&
+            (d.kind === "timing"
+              ? d.basis === "pulse"
+              : d.basis === "chord" && Math.abs(d.delta) === 1)
+          : true) &&
+        (d.withinTake && d.kind === "pitch" && !d.basis
           ? d.peer !== undefined && d.peer !== d.second
           : d.peer === undefined) &&
         (d.kind === "timing"
@@ -90,11 +97,15 @@ export function analysisRequest(
         (d.kind === "timing"
           ? `start about ${Math.abs(d.delta)} ms ${d.delta > 0 ? "late" : "early"}`
           : `sound ${Math.abs(d.delta)} semitone(s) ${d.delta > 0 ? "higher" : "lower"}`) +
-        (d.withinTake
-          ? d.kind === "timing"
-            ? " relative to the surrounding regular pulse in this take."
-            : ` compared with a similar melodic phrase at second ${d.peer} in this take.`
-          : " compared with the selected reference."),
+        (d.basis === "pulse"
+          ? " against the steady percussion pulse in this take, allowing for subdivisions."
+          : d.basis === "chord"
+            ? " relative to likely chord tones inferred from the bass and backing in this same passage. There is no repeat to compare."
+            : d.withinTake
+              ? d.kind === "timing"
+                ? " relative to the surrounding regular pulse in this take."
+                : ` compared with a similar melodic phrase at second ${d.peer} in this take.`
+              : " compared with the selected reference."),
     )
     .join("\n");
   return {
@@ -110,7 +121,7 @@ ${
   evidence
     ? `${
         differences?.[0].withinTake
-          ? "Only this recording was used. These on-device estimates flag possible differences, not proven mistakes. A syncopation, key change or variation can be intentional. Mention this briefly in limitation. Never suggest a separate recording or a score. For timing, count along with the preceding pulse. For pitch, compare the two phrases by ear before adjusting."
+          ? "Only this recording was used. These on-device estimates flag possible differences, not proven mistakes. Syncopation, passing tones or intentional harmony can explain them. Mention this briefly in limitation. Never suggest a separate recording or a score. For timing, count with the beat and check the entry. For an inferred chord, suggest holding the backing chord and slowly matching the melody to it by ear. Only compare two phrases if a matching second is explicitly given. Do not claim isolated tracks or identify a singer or instrument from these estimates."
           : "The player selected a reference take. The following are approximate measurements computed on the device, relative to that reference. The reference audio is not included."
       }
 ${evidence}

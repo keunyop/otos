@@ -247,6 +247,14 @@ async function checkPractice(page, checkWidth, url, account) {
     );
     assert.equal(await request(account, 160000, [timing]), 429);
     const solo = [{ ...timing, withinTake: true }];
+    const mix = [
+      { ...solo[0], basis: "pulse" },
+      { ...solo[0], kind: "pitch", basis: "chord", delta: -1 },
+    ];
+    assert.equal(await request(account, 160000, mix), 429);
+    assert.equal(await request(guest, 160000, mix), 401);
+    assert.equal(await request(account, 160000, mix, "groove"), 400);
+    assert.equal(await request(account, 160000, [{ ...mix[1], peer: 0 }]), 400);
     assert.equal(await request(account, 160000, solo), 429);
     assert.equal(await request(account, 160000, solo, "groove"), 429);
     assert.equal(await request(account, 160000, [timing], "groove"), 400);

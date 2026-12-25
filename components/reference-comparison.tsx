@@ -17,6 +17,14 @@ import styles from "./practice.module.css";
 
 export function describeDifference(d: Difference, ko: boolean, start = 0) {
   const size = Math.abs(d.delta);
+  if (d.basis === "pulse")
+    return ko
+      ? `음 ${d.count}개가 드럼 박자보다 약 ${size / 1000}초 ${d.delta > 0 ? "늦게" : "일찍"} 들어오는 것 같아요.`
+      : `${d.count} notes seem about ${size} ms ${d.delta > 0 ? "late" : "early"} against the percussion.`;
+  if (d.basis === "chord")
+    return ko
+      ? `멜로디의 ${d.count}개 음이 반주 화음보다 반음 ${d.delta > 0 ? "높게" : "낮게"} 들려요.`
+      : `${d.count} melody notes seem a semitone ${d.delta > 0 ? "above" : "below"} likely chord tones.`;
   const against = d.withinTake
     ? d.kind === "timing"
       ? "앞뒤 박자보다"

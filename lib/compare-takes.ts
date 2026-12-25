@@ -1,8 +1,10 @@
+import { ensembleDifferences } from "./ensemble.ts";
 // Compare the most prominent pitched line in two takes of the same arrangement.
 // Input is the same 16 kHz mono PCM used for playback. Times below are 10 ms frames.
 type Note = { at: number; end: number; key: number; power: number };
 export type Difference = {
   withinTake?: true;
+  basis?: "pulse" | "chord";
   peer?: number; // Start of the matching passage in this clip (pitch only).
   kind: "timing" | "pitch";
   second: number;
@@ -188,7 +190,11 @@ export async function inspectTake(
 ): Promise<Difference[]> {
   const notes = await melody(samples, signal);
   const seconds = samples.length / 16000;
-  return [timingShift(notes), pitchShift(notes)]
+  const timing = timingShift(notes),
+    pitch = pitchShift(notes);
+  const mix =
+    timing && pitch ? undefined : await ensembleDifferences(samples, signal);
+  return [timing ?? mix?.timing, pitch ?? mix?.pitch]
     .filter(
       (d): d is Difference =>
         !!d &&

@@ -1,0 +1,146 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { inspectTake } from "../lib/compare-takes.ts";
+import { ensembleDifferences } from "../lib/ensemble.ts";
+import { analysisRequest, readDifferences } from "../lib/practice-ai.ts";
+
+// Unrepeated phrases, an independent noisy beat, sustained bass and backing.
+// Moving a lead note must not move the drummer or transpose the harmony.
+function ensemble({
+  step = 0.6,
+  offset = 0.19,
+  lag = 0,
+  shift = 0,
+  root = 36,
+  drums = true,
+  backing = true,
+} = {}) {
+  const sr = 16000;
+  const samples = new Float32Array(Math.ceil(sr * (step * 22 + offset)));
+  function add(at, duration, pitch, level, pluck = false) {
+    const f = 440 * 2 ** ((pitch - 69) / 12);
+    for (let i = 0; i < sr * duration; i++) {
+      const t = i / sr,
+        a = 2 * Math.PI * t * f;
+      const env =
+        Math.min(1, t / 0.009, (duration - t) / 0.035) *
+        (pluck ? Math.exp(-t * 3) : 1);
+      samples[Math.round(at * sr) + i] +=
+        level *
+        env *
+        (Math.sin(a) +
+          (pluck ? 0.42 : 0.25) * Math.sin(2 * a) +
+          (pluck ? 0.28 : 0.45) * Math.sin(3 * a));
+    }
+  }
+  let seed = 12;
+  for (let i = 0; i < 22; i++) {
+    const at = offset + step * i;
+    if (drums)
+      for (let j = 0; j < sr * 0.07; j++) {
+        seed = (seed * 16807) % 2147483647;
+        samples[Math.round(sr * at) + j] +=
+          0.25 * ((2 * seed) / 2147483647 - 1) * Math.exp(-j / 255);
+      }
+    if (backing && i % 4 === 0) {
+      for (const [key, level] of [
+        [0, 0.16],
+        [16, 0.06],
+        [19, 0.07],
+      ])
+        add(at, Math.min(4, 22 - i) * step, root + key, level);
+    }
+  }
+  for (const [beat, key] of [
+    [1, 31],
+    [2.5, 28],
+    [3, 24],
+    [5, 34],
+    [6, 31],
+    [6.5, 28],
+    [8, 24],
+    [9, 28],
+    [10.5, 31],
+    [11, 34],
+  ])
+    add(
+      offset + beat * step + (beat >= 5 && beat <= 8 ? lag : 0),
+      step * 0.42,
+      root + key,
+      0.18,
+      true,
+    );
+  for (const [beat, key, length] of [
+    [12, 24, 1],
+    [13, 28, 0.5],
+    [13.5, 31, 1.5],
+    [15, 34, 0.85],
+  ])
+    add(offset + beat * step, length * step, root + key + shift, 0.14);
+  return samples;
+}
+test("tracks beat and chord changes without a repeated phrase in both directions", async () => {
+  for (const opts of [
+    { step: 0.6, root: 36, lag: -0.16, shift: 1 },
+    { step: 0.8, root: 38, lag: 0.21, shift: -1, offset: 0.43 },
+  ]) {
+    const data = await inspectTake(ensemble(opts));
+    const [timing, pitch] = data;
+    assert.equal(timing?.basis, "pulse", JSON.stringify(data));
+    assert.equal(pitch?.basis, "chord", JSON.stringify(data));
+    assert.ok(Math.abs(timing.delta - 1000 * opts.lag) <= 30);
+    assert.equal(pitch.delta, opts.shift);
+    assert.ok(Math.abs(timing.second - opts.step * 5) < 1);
+    assert.ok(Math.abs(pitch.second - opts.step * 12) < 1);
+    assert.deepEqual(readDifferences(JSON.stringify(data), 20), data);
+    const req = analysisRequest(
+      Buffer.of(1),
+      "audio/pcm",
+      20,
+      "band",
+      "Korean",
+      data,
+    );
+    assert.match(req.instructions, /percussion pulse/);
+    assert.match(req.instructions, /bass and backing/);
+    assert.doesNotMatch(req.instructions, /similar melodic phrase at/);
+  }
+});
+test("clean and offbeat mixes, absent percussion or bass do not imply errors", async () => {
+  for (const opts of [
+    {},
+    { lag: 0.3 },
+    { lag: 0.17, drums: false },
+    { shift: -1, backing: false },
+  ]) {
+    const mix = await ensembleDifferences(ensemble(opts));
+    assert.deepEqual(
+      mix,
+      { timing: undefined, pitch: undefined },
+      JSON.stringify(opts),
+    );
+  }
+});
+test("rejects invented or contradictory evidence before reserving an AI request", () => {
+  const d = {
+    kind: "pitch",
+    basis: "chord",
+    withinTake: true,
+    count: 3,
+    second: 1,
+    until: 4,
+    delta: 1,
+  };
+  for (const extra of [
+    { basis: "unknown" },
+    { basis: "pulse" },
+    { peer: 8 },
+    { withinTake: undefined },
+    { delta: 2 },
+  ]) {
+    assert.equal(
+      readDifferences(JSON.stringify([{ ...d, ...extra }]), 10),
+      null,
+    );
+  }
+});
