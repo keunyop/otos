@@ -1,0 +1,165 @@
+.account {
+  background: white;
+  padding: clamp(16px, 5vw, 30px);
+  border-radius: 20px;
+  max-height: calc(100dvh - 32px);
+}
+.account p,
+.account small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.account p {
+  margin: 0 0 16px;
+  font-size: 15px;
+}
+.account p strong {
+  color: var(--ink);
+}
+.account small {
+  display: block;
+  margin-top: 6px;
+}
+.account label {
+  font-size: 14px;
+  margin-top: 16px;
+}
+.account input {
+  font-size: 16px;
+  font-weight: 450;
+  margin-bottom: 0;
+  min-height: 48px;
+}
+.account :global(.primary) {
+  margin: 20px 0 4px;
+  min-height: 48px;
+}
+.recover {
+  display: block;
+  margin: 4px 0 -10px auto;
+  min-height: 36px;
+  background: transparent;
+  border: 0;
+  color: var(--green);
+  padding: 4px 0;
+  font-weight: 650;
+  font-size: 14px;
+}
+.recover:hover {
+  text-decoration: underline;
+}
+.methods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  border-radius: 12px;
+  padding: 4px;
+  background: #edf1eb;
+  margin-bottom: 20px;
+}
+.methods button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 15px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 6px;
+}
+.methods [aria-pressed="true"] {
+  background: white;
+  border-color: var(--line);
+  color: var(--green);
+  box-shadow: 0 1px 3px #15292312;
+}
+.methods svg,
+.identity svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.password {
+  position: relative;
+}
+.password button {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 44px;
+}
+.password input {
+  padding-right: 48px;
+}
+.account .otp {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: 0.35em;
+  text-indent: 0.35em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.account p[role] {
+  padding: 10px 12px;
+  border-radius: 10px;
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+.account [role="alert"] {
+  color: #912e20;
+  background: #fff0eb;
+}
+.account [role="status"],
+.identity {
+  color: var(--green);
+  background: var(--lime);
+}
+.account [role="status"] svg {
+  vertical-align: middle;
+}
+.identity {
+  border-radius: 12px;
+  padding: 14px;
+}
+.identity p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  margin: 0;
+}
+.identity p + p {
+  margin-top: 6px;
+}
+.section,
+.codeActions {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+.section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 14px;
+}
+.codeActions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+@media (max-width: 365px) {
+  .account :global(.modalHead) h2 {
+    font-size: 22px;
+  }
+  .methods svg {
+    display: none;
+  }
+  .account :global(.textBtn) {
+    font-size: 14px;
+  }
+}

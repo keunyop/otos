@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes, createHash } from "node:crypto";
 import { field, need, rows, transaction, uuid } from "./db";
-import type { Team, Teammate } from "./types";
+import type { Team, TeamSummary, Teammate } from "./types";
 
 export function teamsFor(user: string) {
   return rows<Team>(
@@ -11,12 +11,21 @@ export function teamsFor(user: string) {
     [user],
   );
 }
-export function managedTeams(user: string) {
-  return rows<Team>(
-    `select id,name,owner from otos.teams
-     where exists(select 1 from otos.platform_admins where member=$1) order by lower(name),id`,
+export async function teamDirectory(user: string) {
+  const [{ admin }] = await rows<{ admin: boolean }>(
+    "select exists(select 1 from otos.platform_admins where member=$1) admin",
     [user],
   );
+  const teams = await rows<TeamSummary>(
+    `select t.id,t.name,t.owner,m.member is not null joined,
+       (select count(*)::int from otos.team_members where team_id=t.id) as size,
+       ($2 or t.owner=$1) and t.invite_hash is not null and t.invite_until>now() invited
+     from otos.teams t left join otos.team_members m on m.team_id=t.id and m.member=$1
+     where $2 or m.member is not null
+     order by joined desc,lower(t.name),t.id`,
+    [user, admin],
+  );
+  return { teams, admin };
 }
 export function roster(team: string, user: string) {
   return rows<Teammate>(
@@ -24,7 +33,7 @@ export function roster(team: string, user: string) {
      join otos."user" u on u.id=m.member
      where m.team_id=$1 and (exists(select 1 from otos.team_members where team_id=$1 and member=$2)
        or exists(select 1 from otos.platform_admins where member=$2))
-     order by m.joined_at,u.id`,
+     order by (m.member=(select owner from otos.teams where id=$1)) desc,m.joined_at,u.id`,
     [team, user],
   );
 }
@@ -71,6 +80,11 @@ export function teamAction(
         team,
         400,
         "That code is invalid or expired. Ask the team owner for a new one.",
+      );
+      need(
+        b.team === undefined || team.id === b.team,
+        400,
+        "This code is for a different team. Check the invite and try again.",
       );
       const result = await c.query(
         "insert into otos.team_members(team_id,member) values($1,$2) on conflict do nothing",

@@ -7,6 +7,12 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { createHmac } from "node:crypto";
 import { pool, rows, need } from "./db";
+import {
+  minPasswordLength,
+  maxPasswordLength,
+  setupMinutes,
+} from "./credentials";
+import { codeMinutes, verificationEmail } from "./verification-email";
 
 export const origin = () =>
   process.env.OTOS_ORIGIN ||
@@ -37,16 +43,22 @@ function makeAuth() {
     secret: process.env.BETTER_AUTH_SECRET,
     database: { db, type: "postgres" },
     user: {
-      additionalFields: { displayName: { type: "string", required: false } },
+      additionalFields: {
+        displayName: { type: "string", required: false },
+        username: { type: "string", required: false, input: false },
+      },
     },
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
+      minPasswordLength,
+      maxPasswordLength,
+      revokeSessionsOnPasswordReset: true,
     },
     plugins: [
       emailOTP({
         otpLength: 6,
-        expiresIn: 300,
+        expiresIn: codeMinutes * 60,
         allowedAttempts: 3,
         storeOTP: {
           hash: async (code) =>
@@ -55,7 +67,7 @@ function makeAuth() {
               .digest("hex"),
         },
         changeEmail: { enabled: true },
-        async sendVerificationOTP({ email, otp }) {
+        async sendVerificationOTP({ email, otp, type }) {
           const host = process.env.OTOS_SMTP_HOST!;
           const port = Number(process.env.OTOS_SMTP_PORT || 587);
           const mail = createTransport({
@@ -78,11 +90,7 @@ function makeAuth() {
           await mail.sendMail({
             from: sender(),
             to: email,
-            subject: "Your okos verification code",
-            text:
-              "Your okos code is " +
-              otp +
-              ". It expires in 5 minutes. Never share this code. If you did not request it, ignore this email.",
+            ...verificationEmail(otp, type),
           });
         },
       }),
@@ -110,6 +118,8 @@ export const member = cache(async () => {
         id: session.user.id,
         name: session.user.displayName || session.user.name,
         email: session.user.emailVerified ? session.user.email : null,
+        username: session.user.username ?? null,
+        setupUntil: session.session.createdAt.getTime() + setupMinutes * 60_000,
       }
     : null;
 });

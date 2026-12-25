@@ -1,5 +1,16 @@
-export type Member = { id: string; name: string; email: string | null };
+export type Member = {
+  id: string;
+  name: string;
+  email: string | null;
+  username: string | null;
+  setupUntil: number;
+};
 export type Team = { id: string; name: string; owner: string };
+export type TeamSummary = Team & {
+  joined: boolean;
+  size: number;
+  invited: boolean;
+};
 export type Teammate = { id: string; name: string };
 export type Setlist = {
   team_id: string;

@@ -61,6 +61,16 @@ async function migrate() {
     `insert into otos.account(id,"accountId","providerId","userId",password,"createdAt","updatedAt") values(gen_random_uuid(),$1,'credential',$1,$2,now(),now())`,
     [id, await hashPassword(password)],
   );
+  // A previously linked account still has a password row, but opted out
+  // of username sign-in under the old account flow.
+  await db.query(
+    `insert into otos."user"(id,name,email,"emailVerified") values('linked','former','former@example.test',true)`,
+  );
+  await db.query(
+    `insert into otos.account(id,"accountId","providerId","userId",password,"createdAt","updatedAt")
+     select gen_random_uuid(),'linked','credential','linked',password,now(),now() from otos.account where "userId"=$1`,
+    [id],
+  );
   await db.query(
     `insert into otos.setlists(owner,title,service_date) select $1,'Synthetic Service '||n,current_date+n from generate_series(1,3) n`,
     [id],
@@ -79,7 +89,7 @@ insert into otos.pages select id,$1,checksum::int from uploads`,
   );
   await db.query("commit");
   await db.query("begin");
-  for (const file of ["005_teams", "006_song_versions"])
+  for (const file of ["005_teams", "006_song_versions", "007_usernames"])
     await db.query(await readFile("db/" + file + ".sql", "utf8"));
 
   assert.equal(
@@ -110,8 +120,14 @@ const smtp = createServer((sock) => {
           message += line + "\n";
           continue;
         }
-        const code = message.match(/code is (\d{6})/);
-        if (code) codes.push(code[1]);
+        const code = message.match(/^([0-9]{6})$/m)?.[1];
+        assert.ok(message.includes("Subject: Your OKOS verification code"));
+        assert.ok(code && message.includes("expires in 5 minutes"));
+        assert.ok(
+          message.includes("text/plain") && message.includes("text/html"),
+        );
+        assert.ok(message.replace(/=\n/g, "").includes(">" + code + "</div>"));
+        codes.push(code);
         message = null;
         sock.write("250 OK\r\n");
       } else if (line === "DATA") {
@@ -164,6 +180,104 @@ async function enroll(u, displayName) {
   assert.ok(u.cookie);
   await send(guest, "check-code", { email, otp }, 400);
 }
+async function checkUsernameAccess() {
+  // Simulate a separate ten-minute window on the disposable test server.
+  await sql("truncate otos.attempts");
+  const old = user(),
+    newUser = user(),
+    returning = user();
+  const email = seed + "new@example.test";
+  const username = "guitar_" + seed;
+  const credentials = { email, username, password };
+  await send(newUser, "send-code", { email });
+  const otp = codes.pop();
+  const verify = { email, otp, intent: "sign-in" };
+  const missing = await send(newUser, "check-code", verify);
+  assert.ok(missing.needsAccount && !newUser.cookie);
+  assert.equal(
+    (await sql('select 1 from otos."user" where email=$1', [email])).length,
+    0,
+  );
+  await send(newUser, "check-code", {
+    ...verify,
+    intent: "create",
+    displayName: "Guitar",
+  });
+  await send(
+    newUser,
+    "setup-username",
+    { ...credentials, password: "short" },
+    400,
+  );
+  await send(
+    newUser,
+    "setup-username",
+    { ...credentials, username: "bad/name" },
+    400,
+  );
+  await send(
+    newUser,
+    "setup-username",
+    { ...credentials, email: "former@example.test" },
+    403,
+  );
+  await send(
+    newUser,
+    "setup-username",
+    { ...credentials, username: "ADMIN" },
+    409,
+  );
+  await send(
+    newUser,
+    "setup-username",
+    { ...credentials, username: "former" },
+    409,
+  );
+  await sql(
+    `update otos.session set "createdAt"=now()-interval '11 minutes'
+    where "userId"=(select id from otos."user" where email=$1)`,
+    [email],
+  );
+  await send(newUser, "setup-username", credentials, 403);
+  await send(returning, "send-code", { email });
+  await send(returning, "check-code", { ...verify, otp: codes.pop() });
+  await send(returning, "setup-username", credentials);
+  await send(
+    returning,
+    "setup-username",
+    { ...credentials, username: "overwrite" },
+    409,
+  );
+  await send(guest, "sign-in", { username, password: "wrong" }, 401);
+  await send(returning, "send-reset-code");
+  const reset = { otp: codes.pop(), password: randomBytes(24).toString("hex") };
+  await send(guest, "reset-password", reset, 403);
+  await send(returning, "reset-password", reset);
+  await send(returning, "update-name", { displayName: "stale" }, 401);
+  await send(newUser, "update-name", { displayName: "stale" }, 401);
+  await send(guest, "sign-in", credentials, 401);
+  await send(returning, "sign-in", { username, password: reset.password });
+  await send(returning, "reset-password", reset, 400);
+
+  const former = {
+    email: "former@example.test",
+    username: "former",
+    password: reset.password,
+  };
+  await send(old, "send-code", { email: former.email });
+  await send(old, "check-code", {
+    email: former.email,
+    otp: codes.pop(),
+    intent: "sign-in",
+  });
+  await send(old, "setup-username", former);
+  await send(guest, "sign-in", { username: former.username, password }, 401);
+  await send(old, "sign-in", former);
+  await sql("truncate otos.attempts");
+  console.log(
+    "Verified enrollment, username conflicts, fresh sessions, password recovery and revocation passed",
+  );
+}
 try {
   await db.connect();
   await migrate();
@@ -175,6 +289,9 @@ try {
   server = httpServer((req, res) => handle(req, res));
   await new Promise((r) => server.listen(3249, "127.0.0.1", r));
   await send(leader, "sign-in", { username: "admin", password: password });
+  await send(guest, "sign-in", { username: "former", password }, 401);
+  await send(guest, "setup-username", {}, 401);
+  await send(leader, "setup-username", {}, 403);
   await enroll(band, "Singer");
   await enroll(stranger, "Drummer");
   console.log("Legacy, email OTP and replay denial passed");
@@ -198,6 +315,12 @@ try {
   const { id: team } = await send(band, "create-team", {
     name: "Choir " + seed,
   });
+  await send(leader, "select-team", { team }, 403);
+  assert.ok(
+    !(await (await get(stranger, "/teams?team=" + team)).text()).includes(
+      "Choir " + seed,
+    ),
+  );
   const set = uid(),
     song = uid(),
     details = { set, date: "2031-03-04", title: "Choir private " + seed, team };
@@ -218,6 +341,7 @@ try {
     (await (await get(leader, "/teams")).text()).includes("Choir " + seed),
   );
   const { code } = await send(leader, "invite-team", { team });
+  await send(stranger, "join-team", { team: origin.team_id, code }, 400);
   await send(stranger, "join-team", { code });
   await send(stranger, "invite-team", { team }, 403);
   await send(leader, "join-team", { code }, 400);
@@ -354,13 +478,14 @@ try {
   assert.equal(saved[0].links[0].url, "https://example.org/test");
   const legacy = user(),
     email = seed + "legacy@example.test";
-  await sql(`insert into otos."user"(id,name,email) values($1,$1,$2)`, [
-    seed,
-    seed + "@members.otos.invalid",
-  ]);
+  await sql(
+    `insert into otos."user"(id,name,username,email) values($1,$1,$1,$2)`,
+    [seed, seed + "@members.otos.invalid"],
+  );
   await sql(
     `insert into otos.account(id,"accountId","userId","providerId",password,"createdAt","updatedAt")
- select gen_random_uuid(),$1,$1,'credential',password,now(),now() from otos.account limit 1`,
+ select gen_random_uuid(),$1,$1,'credential',a.password,now(),now() from otos.account a
+ join otos."user" u on u.id=a."userId" where u.username='admin'`,
     [seed],
   );
   await send(legacy, "sign-in", { username: seed, password: password });
@@ -368,14 +493,21 @@ try {
   await send(legacy, "send-link-code", { email, password: password });
   await send(legacy, "link-email", { email, otp: codes.pop() });
   await send(legacy, "sign-out");
-  await send(legacy, "sign-in", { username: seed, password: password }, 401);
+  await send(legacy, "sign-in", { username: seed, password });
+  await send(legacy, "sign-out");
   await send(legacy, "send-code", { email });
-  await send(legacy, "check-code", { email, otp: codes.pop() });
+  const linked = await send(legacy, "check-code", {
+    email,
+    otp: codes.pop(),
+    intent: "sign-in",
+  });
+  assert.ok(linked.hasUsername && !linked.created && legacy.cookie);
   assert.equal(
     (await sql('select id from otos."user" where email=$1', [email]))[0].id,
     seed,
   );
   console.log("First use and existing account upgrade passed");
+  await checkUsernameAccess();
   browser = await chromium.launch({
     headless: true,
     executablePath: process.env.OKOS_TEST_CHROMIUM,
@@ -418,11 +550,15 @@ try {
   page.setDefaultTimeout(6000);
   page.on("pageerror", (e) => console.log("Browser error", e.name));
   const checkWidth = async (label) => {
-    for (const width of [320, 390, 768, 1440]) {
+    for (const width of [320, 375, 390, 601, 760, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(
         await page.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth,
+          () =>
+            document.documentElement.scrollWidth <= innerWidth &&
+            [...document.querySelectorAll("dialog[open]")].every(
+              (d) => d.scrollWidth <= d.clientWidth,
+            ),
         ),
         label + " overflow " + width,
       );
@@ -432,10 +568,26 @@ try {
   await page.goto(link);
   await page.getByText("Sign in to open this setlist").waitFor();
   await checkWidth("guest");
-  await page.getByRole("button", { name: "Sign in or join" }).click();
-  await page.getByRole("button", { name: "Use an existing username" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  assert.ok(
+    await page
+      .getByLabel("Username", { exact: true })
+      .evaluate((el) => document.activeElement === el),
+  );
+  await page.keyboard.press("Escape");
+  assert.ok(
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: "Sign in", exact: true })
+      .evaluate((el) => document.activeElement === el),
+  );
+  await page.keyboard.press("Enter");
+  await checkWidth("sign-in");
   await page.getByLabel("Username", { exact: true }).fill("admin");
-  await page.getByLabel("Current password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Sign in", exact: true })
@@ -473,11 +625,44 @@ try {
   await page.goto("/");
   await checkWidth("home");
   await page.goto("/teams?team=" + team);
-  await page
-    .getByText("Choir " + seed)
-    .first()
-    .waitFor();
+  await page.getByRole("heading", { name: "Choir " + seed }).waitFor();
+  assert.equal(
+    await page.getByRole("link", { name: "Open setlists" }).count(),
+    0,
+  );
   await checkWidth("teams");
+  await page.getByRole("link", { name: "All teams" }).click();
+  await page.getByRole("heading", { name: "All teams" }).waitFor();
+  await checkWidth("directory");
+  await page.getByRole("link", { name: /KBCV Bluetyouth/ }).click();
+  await page.getByRole("heading", { name: "KBCV Bluetyouth" }).waitFor();
+  await checkWidth("members");
+  await page.getByRole("button", { name: "Invite member" }).click();
+  await page.getByRole("button", { name: "Create invite code" }).click();
+  await page.getByLabel("Invite code to share").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Manage invite" }).click();
+  await page.getByRole("button", { name: "Cancel invite" }).click();
+  await page.getByRole("button", { name: "Cancel invite" }).click();
+  await page.getByRole("button", { name: "Invite member" }).waitFor();
+  const longTeam = "Ensemble" + "m".repeat(72);
+  for (const name of ["Gospel Choir", "Sunday Band", longTeam])
+    await send(band, "create-team", { name });
+  await page.goto("/teams");
+  const search = page.getByRole("searchbox", { name: "Search teams" });
+  await search.fill("no such team");
+  await page.getByText("No matching teams.").waitFor();
+  await search.fill("ENSEMBLE");
+  await page.getByRole("link", { name: /Ensemble/ }).click();
+  await page.getByRole("heading", { name: longTeam }).waitFor();
+  await checkWidth("long team name");
+  await page.getByRole("button", { name: "Rename team" }).click();
+  await page.getByLabel("Team name").fill("Acoustic ensemble");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await page.getByRole("heading", { name: "Acoustic ensemble" }).waitFor();
+  console.log(
+    "Team directory, search, admin rename, invite status and cancellation passed",
+  );
   await page.goto("/songs/" + lib);
   await checkWidth("versions");
   await page.goto(
@@ -526,20 +711,152 @@ try {
   );
   await ctx.clearCookies();
   await page.goto("/");
-  await page.getByRole("button", { name: "Sign in or join" }).click();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await checkWidth("registration");
+  await page.getByLabel("Display name").fill("Keys");
   await page
     .getByLabel("Email", { exact: true })
     .fill(seed + "keys@example.test");
   await page.getByRole("button", { name: "Send code" }).click();
   await page.getByLabel("Six-digit code").waitFor();
+  await checkWidth("verify");
   await page.getByLabel("Six-digit code").fill(codes.pop());
-  await page.getByLabel("Name For new accounts").fill("Keys");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Verify and create account" }).click();
+  await page.getByRole("heading", { name: "Set up username" }).waitFor();
+  await checkWidth("username setup");
+  const keys = "keys_" + seed;
+  await page.getByLabel("Username", { exact: true }).fill(keys);
+  await page.getByLabel("New password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Save and continue" }).click();
   await page.getByRole("button", { name: "Create a team" }).click();
   await page.getByLabel("Team name").fill("Evening band");
   await page.getByRole("button", { name: "Create team" }).click();
   await page.getByRole("button", { name: "New setlist" }).waitFor();
-  console.log("Email registration and first team creation passed on mobile");
+  await ctx.clearCookies();
+  await page.goto("/");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await page.getByLabel("Username", { exact: true }).fill(keys.toUpperCase());
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Account settings for Keys" })
+    .waitFor();
+  assert.equal(
+    await page.getByLabel("Current team").locator("option:checked").innerText(),
+    "Evening band",
+  );
+  console.log(
+    "Email registration, first team and username sign-in passed on mobile",
+  );
+  await page.getByRole("button", { name: "Account settings for Keys" }).click();
+  await page.getByText(keys, { exact: true }).waitFor();
+  await checkWidth("account");
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Teams", exact: true }).click();
+  await page.getByRole("heading", { name: "Your teams" }).waitFor();
+  await page.getByRole("button", { name: "Join with code" }).click();
+  await page.getByLabel("Invite code").fill("expired");
+  await page.getByRole("button", { name: "Join team" }).click();
+  await page.getByRole("alert").waitFor();
+  const join = await send(band, "invite-team", { team });
+  await page.getByLabel("Invite code").fill(join.code);
+  await page.getByRole("button", { name: "Join team" }).click();
+  await page.getByText(details.title).first().waitFor();
+  await page.getByRole("link", { name: "Manage", exact: true }).click();
+  await page.getByRole("button", { name: "Leave team" }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Invite member" }).count(),
+    0,
+  );
+  await page.getByRole("button", { name: "Leave team" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Leave team" })
+    .click();
+  await page.getByRole("button", { name: "New setlist" }).waitFor();
+  assert.equal(
+    await page.getByLabel("Current team").locator("option").count(),
+    1,
+  );
+  console.log(
+    "Invalid invite recovery, joining, member controls and leaving passed",
+  );
+  await ctx.clearCookies();
+  await page.goto("/");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Email code" }).click();
+  await checkWidth("email-login");
+  await page
+    .getByLabel("Email", { exact: true })
+    .fill(seed + "singer@example.test");
+  await page.getByRole("button", { name: "Send code" }).click();
+  await page.getByLabel("Six-digit code").waitFor();
+  const firstCode = codes.pop();
+  await page.getByRole("button", { name: "Resend code" }).click();
+  await page.getByText(/New code sent/).waitFor();
+  const newest = codes.pop();
+  assert.ok(newest);
+  if (firstCode !== newest) {
+    await page.getByLabel("Six-digit code").fill(firstCode);
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    await page.getByRole("alert").waitFor();
+  }
+  await page.getByLabel("Six-digit code").fill(newest);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await page
+    .getByRole("button", { name: "Account settings for Singer" })
+    .click();
+  await page.getByRole("button", { name: "Set up username" }).click();
+  await page.getByLabel("Username", { exact: true }).fill(keys);
+  await page.getByLabel("New password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Save and continue" }).click();
+  await page.getByText(/username is taken/).waitFor();
+  await page.getByLabel("Username", { exact: true }).fill("singer_" + seed);
+  await page.getByRole("button", { name: "Save and continue" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await send(user(), "sign-in", { username: "singer_" + seed, password });
+  console.log(
+    "Existing email-only account, resend and username conflict recovery passed",
+  );
+  const rejoin = await send(band, "invite-team", { team });
+  await send(stranger, "join-team", { code: rejoin.code });
+  await page.goto("/teams?team=" + team);
+  await page.getByRole("button", { name: "Manage Drummer" }).click();
+  await page.getByRole("button", { name: "Make owner" }).click();
+  await page.getByRole("button", { name: "Transfer ownership" }).click();
+  await page.getByText("Ownership transferred.").waitFor();
+  await send(band, "rename-team", { team, name: "Denied" }, 403);
+  await send(stranger, "rename-team", { team, name: "New choir" });
+
+  process.env.OTOS_SMTP_HOST = "";
+  await ctx.clearCookies();
+  await page.goto("/");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await page.getByText(/new accounts are temporarily unavailable/).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Create account" }).count(),
+    0,
+  );
+  await send(guest, "send-code", { email: "offline@example.test" }, 503);
+  await send(user(), "sign-in", { username: keys, password });
+  console.log(
+    "Ownership transfer and sign-in without mail configuration passed",
+  );
+} catch (error) {
+  process.exitCode = 1;
+  throw error;
 } finally {
   await browser?.close();
   smtp.close();

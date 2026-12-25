@@ -130,13 +130,14 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.teamBar,
-.memberRow {
+.teamBar {
   display: flex;
   align-items: center;
   gap: 8px;
   padding-block: 8px;
-  flex-wrap: wrap;
+}
+.teamBar > :is(svg, a) {
+  flex-shrink: 0;
 }
 .home > .teamBar {
   border-bottom: 1px solid var(--line);
@@ -160,35 +161,17 @@ button:disabled {
 }
 .teamBar select {
   font-weight: 700;
-  max-width: calc(100% - 136px);
   border-color: transparent;
   background-color: transparent;
   padding-left: 0;
   margin-right: auto;
 }
-.teamBar input,
-.memberRow strong {
-  flex: 1;
-  min-width: 80px;
-}
-.teamNav a,
 .selectedSong {
   overflow-wrap: anywhere;
 }
 .teamPrivacy {
   margin: 8px 0;
   font-size: 14px;
-  color: var(--green);
-  font-weight: 650;
-}
-.joinForm,
-.teamDetails {
-  margin-top: 24px;
-  border-top: 1px solid var(--line);
-}
-.teamDetails summary {
-  padding: 10px 0;
-  cursor: pointer;
   color: var(--green);
   font-weight: 650;
 }
@@ -215,10 +198,21 @@ button:disabled {
   gap: 8px;
   margin-top: 12px;
 }
-.otp {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.3em;
-  font-size: 20px;
+.welcome .textBtn {
+  color: var(--ink);
+  margin: 12px 0 0 8px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.welcome .textBtn:hover {
+  background: #ffffff52;
+}
+@media (max-width: 540px) {
+  .welcome .textBtn {
+    display: flex;
+    margin: 4px 0 -8px;
+    padding-inline: 0;
+  }
 }
 dialog .wide + .wide {
   margin-top: 8px;
@@ -1340,6 +1334,13 @@ dialog input[type="date"]::-webkit-date-and-time-value {
   .brandline {
     display: none;
   }
+  .mast[data-member] nav,
+  .mast[data-member] .mastInner {
+    gap: 14px;
+  }
+  .mast[data-member] nav svg {
+    display: none;
+  }
   .browse,
   .library .pageTitle {
     flex-direction: column;
@@ -1543,6 +1544,16 @@ dialog input[type="date"]::-webkit-date-and-time-value {
   .mastInner,
   .mast nav {
     gap: 10px;
+  }
+  .mast[data-member] .mastInner,
+  .mast[data-member] nav {
+    gap: 9px;
+  }
+  .mast[data-member] .brand {
+    font-size: 25px;
+  }
+  .mast[data-member] .brand svg {
+    width: 20px;
   }
   .account svg {
     display: none;

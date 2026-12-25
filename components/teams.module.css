@@ -1,0 +1,366 @@
+.teams {
+  padding-top: 38px;
+}
+.heading,
+.actions,
+.directoryHead,
+.teamName,
+.role,
+.lock,
+.roster h3,
+.roster li,
+.owner,
+.notice,
+.back {
+  display: flex;
+  align-items: center;
+}
+.heading,
+.teamName {
+  justify-content: space-between;
+  gap: 16px;
+}
+.heading {
+  margin-bottom: 26px;
+}
+.heading h1,
+.teamName h2,
+.lock,
+.roster h3 {
+  margin: 0;
+}
+.actions {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.directory,
+.panel,
+.onboarding {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: white;
+  min-width: 0;
+}
+.directory {
+  padding: 8px;
+}
+.directoryHead,
+.roster h3 {
+  gap: 8px;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+.directoryHead {
+  padding: 12px;
+}
+.directoryHead span,
+.roster h3 span {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.links {
+  max-height: max(352px, 60dvh);
+  overflow-y: auto;
+}
+.links a {
+  border-radius: 12px;
+  padding: 14px 12px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 40px minmax(0, 1fr) 18px;
+  gap: 12px;
+  color: var(--ink);
+}
+.links a:hover {
+  background: var(--paper);
+}
+.links a[aria-current] {
+  background: var(--lime);
+  color: var(--green);
+}
+.links a:focus-visible {
+  outline-offset: -3px;
+}
+.links a strong,
+.roster strong {
+  font-size: 16px;
+  font-weight: 680;
+  line-height: 1.3;
+}
+.links small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 500;
+}
+.links p {
+  text-align: center;
+  color: var(--muted);
+}
+.mark,
+.avatar {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  width: 40px;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  font-weight: 720;
+  flex: none;
+}
+.mark {
+  background: #f1f2e9;
+  color: var(--ink);
+  border-radius: 11px;
+}
+.links [aria-current] .mark {
+  background: var(--green);
+  color: white;
+}
+.search {
+  position: relative;
+  margin: 0 6px;
+}
+.search svg {
+  position: absolute;
+  left: 12px;
+  top: 13px;
+  color: var(--muted);
+}
+.search input {
+  padding: 8px 10px 8px 38px;
+  min-height: 44px;
+}
+.back {
+  display: none;
+}
+.detail {
+  min-width: 0;
+}
+.teamHead {
+  margin: -1px;
+  border-radius: 18px 18px 0 0;
+  padding: 28px;
+  background: var(--ink);
+  color: white;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.teamHead::after {
+  content: "";
+  z-index: -1;
+  position: absolute;
+  width: 290px;
+  height: 290px;
+  border-radius: 50%;
+  top: -125px;
+  right: -88px;
+  background: repeating-radial-gradient(
+    circle,
+    transparent 0 7px,
+    #bad3b916 8px 9px
+  );
+}
+.role,
+.owner,
+.notice {
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.role {
+  color: var(--gold);
+}
+.role svg {
+  width: 17px;
+  height: 17px;
+}
+.teamName {
+  margin: 6px 0 20px;
+}
+.teamName h2 {
+  font-size: clamp(28px, 3.4vw, 38px);
+  letter-spacing: -0.04em;
+}
+.teamName button {
+  background: var(--ink);
+  color: white;
+  border-color: #ffffff65;
+  flex: none;
+}
+.teamName button:hover {
+  background: var(--green);
+}
+.lock {
+  margin: -8px 0 22px;
+  color: #e4ebe5;
+  font-size: 14px;
+  gap: 8px;
+}
+.lock svg {
+  flex-shrink: 0;
+}
+.teamHead .actions > :global(.primary) {
+  background: var(--gold);
+  color: var(--ink);
+}
+.teamHead .actions > :global(.outline) {
+  background: var(--ink);
+  color: white;
+  border-color: #ffffff80;
+}
+.teamHead .actions > :global(.outline):hover {
+  background: var(--green);
+}
+.teamHead :is(.actions, .teamName) > :is(a, button):focus-visible {
+  outline-color: var(--gold);
+}
+.roster {
+  padding: 24px 28px 14px;
+}
+.roster ul {
+  list-style-type: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.roster li {
+  min-height: 66px;
+  gap: 12px;
+  padding-block: 10px;
+}
+.roster li + li {
+  border-top: 1px solid var(--line);
+}
+.avatar {
+  background: var(--lime);
+  color: var(--green);
+  border-radius: 50%;
+}
+.roster li:first-child .avatar {
+  background: #fff0d0;
+  color: #76500c;
+}
+.roster strong {
+  margin-right: auto;
+}
+.roster li button {
+  width: 44px;
+  flex: none;
+}
+.owner {
+  color: #74500b;
+  font-size: 13px;
+}
+.notice {
+  color: var(--green);
+  background: var(--lime);
+  padding: 12px 24px;
+  margin: 0;
+}
+.onboarding {
+  padding: clamp(18px, 4vw, 32px);
+}
+.onboarding h2 {
+  margin: 12px 0;
+}
+.onboarding > svg {
+  color: var(--green);
+}
+.onboarding > button {
+  margin-top: 8px;
+}
+.form p:not([role]) {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.form input {
+  margin-bottom: 18px;
+}
+@media (max-width: 850px) {
+  .layout {
+    gap: 16px;
+  }
+  .teamHead,
+  .roster {
+    padding-inline: 20px;
+  }
+}
+@media (max-width: 760px) {
+  .teams {
+    padding-top: 24px;
+  }
+  .heading {
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .layout {
+    display: block;
+  }
+  .links {
+    max-height: none;
+  }
+  .teams[data-selected="true"] :is(.directory, .heading),
+  .teams[data-selected="false"] .detail {
+    display: none;
+  }
+  .teams[data-selected="true"] {
+    padding-top: 12px;
+  }
+  .back {
+    display: inline-flex;
+    min-height: 44px;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 650;
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+  .teamHead {
+    padding-block: 22px;
+  }
+}
+@media (max-width: 540px) {
+  .heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .actions > :is(button, a) {
+    padding: 10px 6px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .actions > :only-child {
+    grid-column: 1 / -1;
+  }
+  .actions a svg:last-child {
+    display: none;
+  }
+  .teamHead,
+  .roster {
+    padding-inline: 16px;
+  }
+  .teamName {
+    gap: 10px;
+  }
+}
+@media (max-width: 375px) {
+  .actions > :is(a, button) svg {
+    display: none;
+  }
+  .roster li {
+    gap: 8px;
+  }
+}
