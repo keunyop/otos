@@ -2,6 +2,8 @@
 // Input is the same 16 kHz mono PCM used for playback. Times below are 10 ms frames.
 type Note = { at: number; end: number; key: number; power: number };
 export type Difference = {
+  withinTake?: true;
+  peer?: number; // Start of the matching passage in this clip (pitch only).
   kind: "timing" | "pitch";
   second: number;
   until: number;
@@ -73,6 +75,128 @@ async function melody(samples: Float32Array, signal?: AbortSignal) {
 
 function median(values: number[]) {
   return values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+}
+
+// Look for a temporary phase change, bounded by a stable lead-in and a
+// return to that pulse. A new tempo or a steady offbeat is not an error.
+function timingShift(notes: Note[]) {
+  let best: Difference | undefined;
+  for (let i = 4; i < notes.length - 3; i++) {
+    const origin = notes[i - 4].at;
+    const step = (notes[i - 1].at - origin) / 3;
+    if (step < 30 || step > 120) continue;
+    const tolerance = Math.min(5, step * 0.09);
+    if (
+      Math.abs(notes[i - 3].at - origin - step) > tolerance ||
+      Math.abs(notes[i - 2].at - origin - 2 * step) > tolerance
+    )
+      continue;
+    for (let count = 3; count <= 12 && i + count < notes.length; count++) {
+      const next = notes[i + count].at;
+      const period = (next - origin) / (4 + count);
+      if (Math.abs(period - step) * 3 > tolerance) continue;
+      const gaps = notes
+        .slice(i, i + count)
+        .map((n, j) => n.at - origin - (j + 4) * period);
+      const drift = median(gaps);
+      const entry = notes[i].at - notes[i - 1].at - step;
+      const exit = step - (next - notes[i + count - 1].at);
+      // Avoid ambiguous nearest beats and regular eighth-note pickups.
+      if (
+        Math.abs(entry - drift) > tolerance ||
+        Math.abs(exit - drift) > tolerance ||
+        Math.abs(drift) < 10 ||
+        Math.abs(drift) > Math.min(40, period * 0.4) ||
+        gaps.some((g) => Math.abs(g - drift) > tolerance)
+      )
+        continue;
+      if (!best || count > best.count) {
+        best = {
+          kind: "timing",
+          withinTake: true,
+          count,
+          delta: Math.round(drift) * 10,
+          second: Math.round(Math.min(notes[i].at, origin + 4 * period) / 100),
+          until: Math.round(next / 100),
+        };
+      }
+    }
+  }
+  return best;
+}
+
+// A repeat is evidence only when the intervals and rhythm match, with
+// unchanged notes around it. Use the rest of the take to break symmetry
+// between two versions. Never assume the first pass is the correct one.
+function pitchShift(notes: Note[]) {
+  let best: Difference | undefined;
+  const support = new Array<number>(12).fill(0);
+  for (const note of notes) support[note.key % 12]++;
+  for (let i = 0; i < notes.length - 5; i++) {
+    for (let j = i + 3; j < notes.length - 2; j++) {
+      const shift = notes[j].key - notes[i].key;
+      if (!shift || Math.abs(shift) > 2) continue;
+      let count = 1;
+      while (i + count < j && j + count < notes.length) {
+        const a = notes[i + count],
+          b = notes[j + count];
+        const gap = a.at - notes[i + count - 1].at;
+        const other = b.at - notes[j + count - 1].at;
+        if (
+          b.key - a.key !== shift ||
+          Math.max(gap, other) > 150 ||
+          Math.abs(gap - other) > Math.max(6, gap * 0.12)
+        )
+          break;
+        count++;
+      }
+      if (count < 3 || count <= (best?.count ?? 0)) continue;
+      const same = (k: number) =>
+        notes[i + k] && notes[j + k] && notes[i + k].key === notes[j + k].key;
+      if (!(same(-1) && same(-2)) && !(same(count) && same(count + 1)))
+        continue;
+      const left = notes.slice(i, i + count),
+        right = notes.slice(j, j + count);
+      const outside = support.slice();
+      for (const n of [...left, ...right]) outside[n.key % 12]--;
+      const votes = (part: Note[]) => {
+        const classes = new Set(part.map((n) => n.key % 12));
+        return classes.size < 3
+          ? 0
+          : [...classes].filter((k) => outside[k] > 0).length;
+      };
+      const margin = votes(left) - votes(right);
+      if (Math.abs(margin) < 2) continue;
+      const [changed, peer] = margin > 0 ? [right, left] : [left, right];
+      best = {
+        kind: "pitch",
+        withinTake: true,
+        count,
+        delta: margin > 0 ? shift : -shift,
+        peer: Math.round(peer[0].at / 100),
+        second: Math.round(changed[0].at / 100),
+        until: Math.round(changed[count - 1].end / 100),
+      };
+    }
+  }
+  return best;
+}
+
+export async function inspectTake(
+  samples: Float32Array,
+  signal?: AbortSignal,
+): Promise<Difference[]> {
+  const notes = await melody(samples, signal);
+  const seconds = samples.length / 16000;
+  return [timingShift(notes), pitchShift(notes)]
+    .filter(
+      (d): d is Difference =>
+        !!d &&
+        d.second < seconds &&
+        d.until > d.second &&
+        (d.peer === undefined || (d.peer < seconds && d.peer !== d.second)),
+    )
+    .sort((a, b) => a.second - b.second);
 }
 
 // Find a single shared start offset from repeated pitch/time agreements.

@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { Repeat2 } from "lucide-react";
-import { compareTakes, type Difference } from "@/lib/compare-takes";
+import {
+  compareTakes,
+  inspectTake,
+  type Difference,
+} from "@/lib/compare-takes";
 import {
   clock,
   decodeTake,
@@ -11,16 +15,21 @@ import {
 import type { Take } from "@/lib/takes";
 import styles from "./practice.module.css";
 
-export function describeDifference(d: Difference, ko: boolean) {
+export function describeDifference(d: Difference, ko: boolean, start = 0) {
   const size = Math.abs(d.delta);
+  const against = d.withinTake
+    ? d.kind === "timing"
+      ? "앞뒤 박자보다"
+      : `${clock(start + (d.peer ?? 0))}의 같은 선율보다`
+    : "기준보다";
   if (d.kind === "timing") {
     return ko
-      ? `음 ${d.count}개가 기준보다 약 ${size / 1000}초 ${d.delta > 0 ? "늦게" : "일찍"} 시작해요.`
-      : `${d.count} notes start about ${size} ms ${d.delta > 0 ? "late" : "early"}.`;
+      ? `음 ${d.count}개가 ${against} 약 ${size / 1000}초 ${d.delta > 0 ? "늦게" : "일찍"} 시작해요.`
+      : `${d.count} notes start about ${size} ms ${d.delta > 0 ? "late" : "early"}${d.withinTake ? " against the surrounding pulse" : ""}.`;
   }
   return ko
-    ? `음 ${d.count}개가 기준보다 ${size === 1 ? "반음" : "한 음"} ${d.delta > 0 ? "높아요" : "낮아요"}.`
-    : `${d.count} notes are ${size} semitone${size === 1 ? "" : "s"} ${d.delta > 0 ? "higher" : "lower"}.`;
+    ? `음 ${d.count}개가 ${against} ${size === 1 ? "반음" : "한 음"} ${d.delta > 0 ? "높아요" : "낮아요"}.`
+    : `${d.count} notes are ${size} semitone${size === 1 ? "" : "s"} ${d.delta > 0 ? "higher" : "lower"}${d.peer !== undefined ? " than the phrase at " + clock(start + d.peer) : ""}.`;
 }
 
 // undefined = audio only, null = selected but not usable for coaching.
@@ -33,6 +42,7 @@ export function ReferenceComparison({
   end,
   listen,
   ko = false,
+  timingOnly = false,
   disabled,
   onChange,
 }: {
@@ -43,118 +53,132 @@ export function ReferenceComparison({
   end: number;
   listen: (second: number) => void;
   ko?: boolean;
+  timingOnly?: boolean;
   disabled?: boolean;
   onChange?: (data: Comparison) => void;
 }) {
-  const choices = takes.filter((t) => t.id !== id);
+  const choices = timingOnly ? [] : takes.filter((t) => t.id !== id);
   const [reference, setReference] = useState<Take>();
   const [result, setResult] = useState<Difference[]>();
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!reference) return;
+    if (end - start > maxClipSeconds) return;
     const controller = new AbortController();
     const { signal } = controller;
-    async function run(take: Take) {
-      const guide = await decodeTake(take.audio);
+    onChange?.(null);
+    async function run(take?: Take) {
+      const guide = take ? await decodeTake(take.audio) : undefined;
       if (signal.aborted) return;
-      if (guide.duration + 0.5 < end)
+      if (guide && guide.duration + 0.5 < end)
         throw Error("Reference is too short. Choose a shorter passage.");
       const clip = (x: TakeAudio) =>
         x.samples.subarray(
           Math.round(start * sampleRate),
           Math.round(end * sampleRate),
         );
-      const found = await compareTakes(clip(audio), clip(guide), signal);
+      const found = guide
+        ? await compareTakes(clip(audio), clip(guide), signal)
+        : (await inspectTake(clip(audio), signal)).filter(
+            (d) => !timingOnly || d.kind === "timing",
+          );
       if (signal.aborted) return;
       if (!found)
         throw Error(
           "Couldn’t match the melody. Use the same key, tempo and starting point.",
         );
       setResult(found);
-      onChange?.(found.length ? found : null);
+      onChange?.(found.length ? found : take ? null : undefined);
     }
     void run(reference).catch((e) => {
+      if (!signal.aborted && !reference) onChange?.(undefined);
       if (!signal.aborted)
         setError(
           e instanceof Error ? e.message : "Could not compare recordings.",
         );
     });
     return () => controller.abort();
-  }, [audio, reference, start, end, onChange]);
-  if (!choices.length)
-    return (
-      <p className={styles.tip}>
-        To check timing and pitch, import a reference recording for this song.
-      </p>
-    );
+  }, [audio, reference, start, end, onChange, timingOnly]);
   if (end - start > maxClipSeconds)
     return (
       <p className={styles.tip}>
-        Choose up to 2 minutes to compare timing and pitch.
+        {ko
+          ? "박자와 음정을 살펴볼 구간을 2분 이내로 선택하세요."
+          : "Choose up to 2 minutes to check timing and pitch."}
       </p>
     );
   return (
     <div className={styles.reference}>
-      <label>
-        Compare timing &amp; pitch
-        <select
-          aria-label="Reference recording"
-          disabled={disabled}
-          value={reference?.id ?? ""}
-          onChange={(e) => {
-            const take = choices.find((t) => t.id === e.target.value);
-            setError("");
-            setReference(take);
-            setResult(undefined);
-            onChange?.(take ? null : undefined);
-          }}
-        >
-          <option value="">No reference</option>
-          {choices.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.fileName || "Recording"} · {new Date(t.time).toLocaleString()}
+      {choices.length > 0 && (
+        <label>
+          {ko ? "박자와 음정" : "Timing & pitch"}
+          <select
+            aria-label="Reference recording"
+            disabled={disabled}
+            value={reference?.id ?? ""}
+            onChange={(e) => {
+              const take = choices.find((t) => t.id === e.target.value);
+              setError("");
+              setReference(take);
+              setResult(undefined);
+              onChange?.(null);
+            }}
+          >
+            <option value="">
+              {ko ? "이 녹음만 분석" : "This recording only"}
             </option>
-          ))}
-        </select>
-      </label>
+            {choices.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.fileName || "Recording"} ·{" "}
+                {new Date(t.time).toLocaleString()}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {reference && (
-        <>
-          <small>
-            {ko
-              ? "같은 키와 속도로 같은 지점에서 시작하는 녹음을 선택하세요. 기준 음원은 기기에만 남아요."
-              : "Match the key, tempo and starting point. Reference audio stays on this device."}
-          </small>
-          {error ? (
-            <p role="alert">{error}</p>
-          ) : !result ? (
-            <p role="status">
-              {ko
-                ? "기기에서 선율을 비교하고 있어요…"
-                : "Comparing the melody on this device…"}
-            </p>
-          ) : result.length ? (
-            <div aria-live="polite">
-              {result.map((d) => (
-                <button
-                  className={styles.cue}
-                  type="button"
-                  key={d.kind}
-                  onClick={() => listen(start + d.second)}
-                >
-                  <Repeat2 size={16} />
-                  {clock(start + d.second)}–{clock(start + d.until)}{" "}
-                  {describeDifference(d, ko)}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p role="status">
-              {ko
-                ? "반복되는 차이를 찾지 못했어요. 일반 분석은 No reference를 선택하세요."
-                : "No consistent difference detected. Select No reference for a general review."}
-            </p>
-          )}
-        </>
+        <small>
+          {ko
+            ? "같은 키와 속도로 같은 지점에서 시작하는 녹음을 선택하세요. 기준 음원은 기기에만 남아요."
+            : "Match the key, tempo and starting point. Reference audio stays on this device."}
+        </small>
+      )}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !result ? (
+        <p role="status">
+          {ko
+            ? "기기에서 박자와 음정을 확인하고 있어요…"
+            : "Checking timing and pitch on this device…"}
+        </p>
+      ) : result.length ? (
+        <div aria-live="polite">
+          {result.map((d) => (
+            <button
+              className={styles.cue}
+              type="button"
+              key={d.kind}
+              onClick={() => listen(start + d.second)}
+            >
+              <Repeat2 size={16} />
+              {clock(start + d.second)}–{clock(start + d.until)}{" "}
+              {describeDifference(d, ko, start)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p role="status">
+          {timingOnly
+            ? ko
+              ? "이 구간에서 뚜렷한 박자 차이를 찾지 못했어요."
+              : "No clear timing change stood out."
+            : reference
+              ? ko
+                ? "뚜렷한 차이가 없어요. 일반 피드백을 받으려면 ‘이 녹음만 분석’을 선택하세요."
+                : "No consistent difference detected. Select This recording only for a general review."
+              : ko
+                ? "이 구간에서는 박자나 음정이 달라진 부분을 뚜렷하게 찾지 못했어요."
+                : "No clear timing or pitch differences stood out in this passage."}
+        </p>
       )}
     </div>
   );

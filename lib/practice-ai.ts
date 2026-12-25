@@ -11,6 +11,8 @@ export function readDifferences(
   if (raw.length > 512) return null;
   const item = z
     .strictObject({
+      withinTake: z.literal(true).optional(),
+      peer: z.int().min(0).lt(seconds).optional(),
       kind: z.enum(["timing", "pitch"]),
       second: z.int().min(0).lt(seconds),
       until: z.int().min(1).max(Math.ceil(seconds)),
@@ -20,13 +22,19 @@ export function readDifferences(
     .refine(
       (d) =>
         d.until > d.second &&
+        (d.withinTake && d.kind === "pitch"
+          ? d.peer !== undefined && d.peer !== d.second
+          : d.peer === undefined) &&
         (d.kind === "timing"
           ? Math.abs(d.delta) >= 100 && Math.abs(d.delta) <= 400
           : [1, 2].includes(Math.abs(d.delta))),
     );
   try {
     const data = z.array(item).min(1).max(2).parse(JSON.parse(raw));
-    return new Set(data.map((d) => d.kind)).size === data.length ? data : null;
+    return new Set(data.map((d) => d.kind)).size === data.length &&
+      data.every((d) => d.withinTake === data[0].withinTake)
+      ? data
+      : null;
   } catch {
     return null;
   }
@@ -82,7 +90,11 @@ export function analysisRequest(
         (d.kind === "timing"
           ? `start about ${Math.abs(d.delta)} ms ${d.delta > 0 ? "late" : "early"}`
           : `sound ${Math.abs(d.delta)} semitone(s) ${d.delta > 0 ? "higher" : "lower"}`) +
-        " compared with the selected reference.",
+        (d.withinTake
+          ? d.kind === "timing"
+            ? " relative to the surrounding regular pulse in this take."
+            : ` compared with a similar melodic phrase at second ${d.peer} in this take.`
+          : " compared with the selected reference."),
     )
     .join("\n");
   return {
@@ -96,7 +108,11 @@ ${coaching[focus]}
 Write like a band leader between takes. Use everyday words and one short sentence per field. Aim for under 12 words each. Skip introductions, generic praise and repeated advice.
 ${
   evidence
-    ? `The player selected a reference take. The following are approximate measurements computed on the device, relative to that reference. The reference audio is not included.
+    ? `${
+        differences?.[0].withinTake
+          ? "Only this recording was used. These on-device estimates flag possible differences, not proven mistakes. A syncopation, key change or variation can be intentional. Mention this briefly in limitation. Never suggest a separate recording or a score. For timing, count along with the preceding pulse. For pitch, compare the two phrases by ear before adjusting."
+          : "The player selected a reference take. The following are approximate measurements computed on the device, relative to that reference. The reference audio is not included."
+      }
 ${evidence}
 Give one moment per measurement in order with its exact start second. The UI shows the measured direction and numbers. In heard, explain in plain words how this difference can sound in the mix, without repeating numbers. Do not guess the instrument, cause or blame. In tryNext, give a practical way to correct that difference. Do not add other issues. A different arrangement may be intentional.`
     : "Choose the one most useful moment to rehearse. Add a second only for a different, clear issue. For each give the approximate whole second from the START of THIS clip. In heard, say what changed relative to the other parts. In tryNext, tell the band exactly what to do on the next pass. Name a part only if distinguishable."

@@ -130,7 +130,13 @@ export async function POST(req: Request) {
       evidence === null ? undefined : readDifferences(evidence, duration);
     need(
       differences !== null &&
-        (!differences || (focus === "band" && mime === "audio/pcm")),
+        (!differences ||
+          (mime === "audio/pcm" &&
+            (focus === "band" ||
+              (focus === "groove" &&
+                differences.every(
+                  (d) => d.withinTake && d.kind === "timing",
+                ))))),
       400,
       "Check the reference and passage.",
     );

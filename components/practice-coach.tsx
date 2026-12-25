@@ -68,8 +68,10 @@ function MemberReview({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [options, setOptions] = useState(false);
-  const [comparison, setComparison] = useState<Comparison>();
-  useEffect(() => setComparison(undefined), [start, end, focus, options]);
+  const [measurement, setComparison] = useState<Comparison>(null);
+  const checkNotes =
+    (focus === "band" || focus === "groove") && end - start <= maxClipSeconds;
+  const comparison = checkNotes ? measurement : undefined;
   const request = useRef<AbortController | null>(null);
   const report = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -233,9 +235,10 @@ function MemberReview({
               </select>
             </label>
           </div>
-          {focus === "band" && (
+          {(focus === "band" || focus === "groove") && (
             <ReferenceComparison
-              key={start + "-" + end}
+              key={focus + start + "-" + end}
+              timingOnly={focus === "groove"}
               takes={takes}
               id={id}
               audio={audio}
@@ -251,7 +254,10 @@ function MemberReview({
             {language === "Korean"
               ? `밴드의 동의를 받은 뒤 선택한 구간${comparison ? "과 측정값을" : "을"} OpenAI에 보내세요. 피드백은 나만 볼 수 있어요.`
               : `With your band’s permission, send this passage${comparison ? " and measurements" : ""} to OpenAI. Feedback stays private.`}
-            {review && " This replaces your saved feedback."}
+            {review &&
+              (language === "Korean"
+                ? " 이전 피드백은 새 결과로 바뀌어요."
+                : " This replaces your saved feedback.")}
           </p>
           <button
             className="primary wide"
@@ -303,7 +309,7 @@ function Report({
         clock(start + item.second) +
         "  " +
         (review.differences?.[i]
-          ? describeDifference(review.differences[i], ko) + " "
+          ? describeDifference(review.differences[i], ko, start) + " "
           : "") +
         item.tryNext,
     ),
@@ -315,7 +321,13 @@ function Report({
       <small>
         {focuses[focus]} · {clock(start)} – {clock(end)}
         {review.differences &&
-          (ko ? " · 기준 녹음과 비교" : " · Compared with reference")}
+          (review.differences[0]?.withinTake
+            ? ko
+              ? " · 이 녹음만 분석"
+              : " · This recording only"
+            : ko
+              ? " · 기준 녹음과 비교"
+              : " · Compared with reference")}
       </small>
       {feedback.moments.length > 0 && (
         <h4>{ko ? "여기부터 맞춰 보세요" : "Practice these spots"}</h4>
@@ -336,8 +348,14 @@ function Report({
             <div>
               {difference && (
                 <small>
-                  {ko ? "기기 측정" : "Measured"} ·{" "}
-                  {describeDifference(difference, ko)}
+                  {difference.withinTake
+                    ? ko
+                      ? "추정"
+                      : "Estimated"
+                    : ko
+                      ? "기기 측정"
+                      : "Measured"}{" "}
+                  · {describeDifference(difference, ko, start)}
                 </small>
               )}
               <p>{item.heard}</p>
