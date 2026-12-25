@@ -1,3 +1,4 @@
+import { rhythmSection } from "./rhythm-section.ts";
 import type { Difference } from "./compare-takes";
 
 import { size, hop, bin, spectrum, median, sourceHint } from "./timbre.ts";
@@ -5,6 +6,7 @@ const partials = Array.from({ length: 32 }, (_, i) =>
   [1, 2, 3].map((h) => Math.round(bin(i + 52) * h)),
 );
 type Frame = {
+  band: Float32Array;
   air: number;
   bass: number;
   low: number;
@@ -81,6 +83,7 @@ async function features(samples: Float32Array, signal?: AbortSignal) {
     }
     history[t % 7].set(re.subarray(0, size / 2));
     frames.push({
+      band: Float32Array.from(re.subarray(0, 88)),
       air: Math.sqrt(air),
       bass,
       low: re[peak],
@@ -391,7 +394,9 @@ export async function ensembleDifferences(
   signal?: AbortSignal,
 ) {
   const frames = await features(samples, signal);
+  const section = rhythmSection(frames);
   return {
+    ...(section.length ? { section } : {}),
     timing: percussionTiming(frames, samples),
     pitch: chordPitch(frames, samples),
   };

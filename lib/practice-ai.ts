@@ -2,18 +2,30 @@ import { z } from "zod";
 import type { Feedback, Focus, Language } from "./practice";
 import type { Difference } from "./compare-takes";
 
+function validBasis(d: Difference) {
+  const section = d.part === "bass" || d.part === "keys" || d.part === "drums";
+  if (!d.basis) return !section;
+  if (!d.withinTake) return false;
+  if (d.kind === "timing")
+    return section ? d.basis === "ensemble" : d.basis === "pulse";
+  if (d.part === "drums") return d.basis === "resonance";
+  return Math.abs(d.delta) === 1 && d.basis === (section ? "harmony" : "chord");
+}
+
 // Only bounded, clip-relative measurements cross the network. Never accept
 // free-form labels, filenames or arbitrary instructions from a reference recording.
 export function readDifferences(
   raw: string,
   seconds: number,
 ): Difference[] | null {
-  if (raw.length > 512) return null;
+  if (raw.length > 1024) return null;
   const item = z
     .strictObject({
       withinTake: z.literal(true).optional(),
-      part: z.enum(["guitar", "voice"]).optional(),
-      basis: z.enum(["pulse", "chord"]).optional(),
+      part: z.enum(["guitar", "voice", "bass", "keys", "drums"]).optional(),
+      basis: z
+        .enum(["pulse", "chord", "ensemble", "harmony", "resonance"])
+        .optional(),
       peer: z.int().min(0).lt(seconds).optional(),
       kind: z.enum(["timing", "pitch"]),
       second: z.int().min(0).lt(seconds),
@@ -25,12 +37,7 @@ export function readDifferences(
       (d) =>
         d.until > d.second &&
         (!d.part || d.withinTake === true) &&
-        (d.basis
-          ? d.withinTake &&
-            (d.kind === "timing"
-              ? d.basis === "pulse"
-              : d.basis === "chord" && Math.abs(d.delta) === 1)
-          : true) &&
+        validBasis(d) &&
         (d.withinTake && d.kind === "pitch" && !d.basis
           ? d.peer !== undefined && d.peer !== d.second
           : d.peer === undefined) &&
@@ -39,8 +46,15 @@ export function readDifferences(
           : [1, 2].includes(Math.abs(d.delta))),
     );
   try {
-    const data = z.array(item).min(1).max(2).parse(JSON.parse(raw));
-    return new Set(data.map((d) => d.kind)).size === data.length &&
+    const data = z.array(item).min(1).max(6).parse(JSON.parse(raw));
+    return new Set(
+      data.map((d) =>
+        [
+          d.kind,
+          ["bass", "keys", "drums"].includes(d.part ?? "") ? d.part : "lead",
+        ].join("/"),
+      ),
+    ).size === data.length &&
       data.every((d) => d.withinTake === data[0].withinTake)
       ? data
       : null;
@@ -97,21 +111,27 @@ export function analysisRequest(
       (d) =>
         `At second ${d.second} until ${d.until}, ` +
         (d.part
-          ? `likely part from note timbre: ${d.part === "voice" ? "vocals" : "guitar"}. `
+          ? `likely part from note timbre: ${d.part === "voice" ? "vocals" : d.part === "keys" ? "keyboard" : d.part}. `
           : "") +
-        `${d.count} prominent notes ` +
+        `${d.count} ${d.part === "drums" ? "drum hits" : d.part === "keys" ? "chords" : "notes"} ` +
         (d.kind === "timing"
           ? `start about ${Math.abs(d.delta)} ms ${d.delta > 0 ? "late" : "early"}`
           : `sound ${Math.abs(d.delta)} semitone(s) ${d.delta > 0 ? "higher" : "lower"}`) +
-        (d.basis === "pulse"
-          ? " against the steady percussion pulse in this take, allowing for subdivisions."
-          : d.basis === "chord"
-            ? " relative to likely chord tones inferred from the bass and backing in this same passage. There is no repeat to compare."
-            : d.withinTake
-              ? d.kind === "timing"
-                ? " relative to the surrounding regular pulse in this take."
-                : ` compared with a similar melodic phrase at second ${d.peer} in this take.`
-              : " compared with the selected reference."),
+        (d.basis === "ensemble"
+          ? " against the aligned entries of the other two rhythm parts in this take (bass, keyboard, drums)."
+          : d.basis === "harmony"
+            ? " relative to the usual bass and keyboard chord roots in this take."
+            : d.basis === "resonance"
+              ? " in ringing pitch compared to similar pitched drum strikes elsewhere in this take. This may be another tom. Suggest matching the drum or checking its tuning, never matching it to a chord."
+              : d.basis === "pulse"
+                ? " against the steady percussion pulse in this take, allowing for subdivisions."
+                : d.basis === "chord"
+                  ? " relative to likely chord tones inferred from the bass and backing in this same passage. There is no repeat to compare."
+                  : d.withinTake
+                    ? d.kind === "timing"
+                      ? " relative to the surrounding regular pulse in this take."
+                      : ` compared with a similar melodic phrase at second ${d.peer} in this take.`
+                    : " compared with the selected reference."),
     )
     .join("\n");
   return {
@@ -127,7 +147,7 @@ ${
   evidence
     ? `${
         differences?.[0].withinTake
-          ? "Only this recording was used. These on-device estimates flag possible differences, not proven mistakes. Syncopation, passing tones or intentional harmony can explain them. Mention this briefly in limitation. Never suggest a separate recording or a score. For timing, count with the beat and check the entry. For an inferred chord, suggest holding the backing chord and slowly matching the melody to it by ear. Only compare two phrases if a matching second is explicitly given. Never claim isolated tracks. A likely part is a tentative timbre match for those notes, not the identity of a performer. When it fits the audio, use that part name in heard and tailor the exercise to it. If unclear or contradicted, stay neutral and mention the uncertainty in limitation."
+          ? "Only this recording was used. These on-device estimates flag possible differences, not proven mistakes. Syncopation, passing tones or intentional harmony can explain them. Mention this briefly in limitation. Never suggest a separate recording or a score. For timing, count with the beat and check the entry. For a chord mismatch, have the affected part check the root with the other player. For melody pitch, sustain the backing chord and match the melody by ear. Only compare two phrases if a matching second is explicitly given. Never claim isolated tracks. A likely part is a tentative acoustic match for those notes, not the identity of a performer. When it fits the audio, use the likely part name in heard and tailor the exercise to it. For Korean use 베이스, 건반, 드럼, 기타, 보컬 as appropriate. Keep each heard and tryNext under 10 words. If unclear or contradicted, stay neutral and mention the uncertainty in limitation."
           : "The player selected a reference take. The following are approximate measurements computed on the device, relative to that reference. The reference audio is not included."
       }
 ${evidence}

@@ -16,25 +16,41 @@ import type { Take } from "@/lib/takes";
 import styles from "./practice.module.css";
 
 export function describeDifference(d: Difference, ko: boolean, start = 0) {
-  const part =
-    d.part === "voice"
-      ? ko
-        ? "보컬"
-        : "Vocals"
-      : d.part === "guitar"
-        ? ko
-          ? "기타"
-          : "Guitar"
-        : undefined;
+  const labels = {
+    voice: ["보컬", "Vocals"],
+    guitar: ["기타", "Guitar"],
+    bass: ["베이스", "Bass"],
+    keys: ["건반", "Keyboard"],
+    drums: ["드럼", "Drums"],
+  };
+  const part = d.part && labels[d.part]?.[ko ? 0 : 1];
   const detail = describeNotes(d, ko, start);
   if (!part) return detail;
   return ko
-    ? `${part}로 추정 · ${detail}`
+    ? `${part}${d.part === "keys" || d.part === "drums" ? "으로" : "로"} 추정 · ${detail}`
     : `Likely ${part.toLowerCase()} · ${detail}`;
 }
 
 function describeNotes(d: Difference, ko: boolean, start: number) {
   const size = Math.abs(d.delta);
+  const anchors =
+    d.part === "drums"
+      ? "베이스와 건반"
+      : d.part === "keys"
+        ? "베이스와 드럼"
+        : "건반과 드럼";
+  if (d.basis === "ensemble")
+    return ko
+      ? `${anchors}보다 약 ${size / 1000}초씩 ${d.count}번 ${d.delta > 0 ? "늦게" : "일찍"} 들어와요.`
+      : `${d.count} entries are about ${size} ms ${d.delta > 0 ? "late" : "early"} against the other two parts.`;
+  if (d.basis === "harmony")
+    return ko
+      ? `${d.part === "bass" ? "베이스 음이 건반 코드의 기본음보다" : "건반 코드가 베이스 음보다"} ${d.count}번 반음 ${d.delta > 0 ? "높아요" : "낮아요"}.`
+      : `${d.count} roots sound a semitone ${d.delta > 0 ? "high" : "low"} against the usual bass and keys pairing.`;
+  if (d.basis === "resonance")
+    return ko
+      ? `드럼을 ${d.count}번 칠 때 평소보다 울림이 ${size === 1 ? "반음" : "한 음"} ${d.delta > 0 ? "높아요" : "낮아요"}.`
+      : `${d.count} hits ring ${size} semitone${size === 1 ? "" : "s"} ${d.delta > 0 ? "higher" : "lower"} than similar drum hits.`;
   if (d.basis === "pulse")
     return ko
       ? `음 ${d.count}개가 드럼 박자보다 약 ${size / 1000}초 ${d.delta > 0 ? "늦게" : "일찍"} 들어오는 것 같아요.`
@@ -182,7 +198,7 @@ export function ReferenceComparison({
             <button
               className={styles.cue}
               type="button"
-              key={d.kind}
+              key={`${d.part}-${d.kind}`}
               onClick={() => listen(start + d.second)}
             >
               <Repeat2 size={16} />

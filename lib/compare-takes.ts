@@ -5,8 +5,8 @@ import { ensembleDifferences } from "./ensemble.ts";
 type Note = { at: number; end: number; key: number; power: number };
 export type Difference = {
   withinTake?: true;
-  part?: "guitar" | "voice";
-  basis?: "pulse" | "chord";
+  part?: "guitar" | "voice" | "bass" | "keys" | "drums";
+  basis?: "pulse" | "chord" | "ensemble" | "harmony" | "resonance";
   peer?: number; // Start of the matching passage in this clip (pitch only).
   kind: "timing" | "pitch";
   second: number;
@@ -202,9 +202,18 @@ export async function inspectTake(
   const seconds = samples.length / 16000;
   const timing = timingShift(notes, samples),
     pitch = pitchShift(notes, samples);
-  const mix =
-    timing && pitch ? undefined : await ensembleDifferences(samples, signal);
-  return [timing ?? mix?.timing, pitch ?? mix?.pitch]
+  const mix = await ensembleDifferences(samples, signal);
+  const section = mix.section ?? [];
+  // Keep the more specific attribution when a simultaneous chord or drum
+  // shift also moves the dominant melody detector.
+  const lead = [timing ?? mix.timing, pitch ?? mix.pitch].filter(
+    (d) =>
+      d &&
+      !section.some(
+        (s) => s.kind === d.kind && s.second < d.until && d.second < s.until,
+      ),
+  );
+  return [...section, ...lead]
     .filter(
       (d): d is Difference =>
         !!d &&
@@ -212,6 +221,7 @@ export async function inspectTake(
         d.until > d.second &&
         (d.peer === undefined || (d.peer < seconds && d.peer !== d.second)),
     )
+    .slice(0, 6)
     .sort((a, b) => a.second - b.second);
 }
 

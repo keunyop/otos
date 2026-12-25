@@ -255,6 +255,23 @@ async function checkPractice(page, checkWidth, url, account) {
       await request(account, 160000, [{ ...mix[0], part: "name" }]),
       400,
     );
+    const rhythm = ["bass", "keys", "drums"].flatMap((part) => [
+      { ...solo[0], basis: "ensemble", part },
+      {
+        ...solo[0],
+        kind: "pitch",
+        delta: 1,
+        basis: part === "drums" ? "resonance" : "harmony",
+        part,
+      },
+    ]);
+    assert.equal(await request(account, 160000, rhythm), 429);
+    assert.equal(await request(guest, 160000, rhythm), 401);
+    assert.equal(
+      await request(account, 160000, [{ ...rhythm[5], basis: "harmony" }]),
+      400,
+    );
+    assert.equal(await request(account, 160000, rhythm, "groove"), 400);
     assert.equal(await request(account, 160000, mix), 429);
     assert.equal(await request(guest, 160000, mix), 401);
     assert.equal(await request(account, 160000, mix, "groove"), 400);
