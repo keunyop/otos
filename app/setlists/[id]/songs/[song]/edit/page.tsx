@@ -25,7 +25,7 @@ export default async function Edit({
     <Editor
       list={list}
       song={song}
-      catalog={await getLibrarySong(song.library_id)}
+      catalog={await getLibrarySong(song.library_id, user.id)}
     />
   );
 }

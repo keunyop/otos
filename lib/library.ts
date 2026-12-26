@@ -6,12 +6,15 @@ import { MAX_PAGES } from "./types";
 export type LibrarySong = {
   id: string;
   title: string;
+  team_id: string | null;
+  team_name: string | null;
   links: { id: string; label: string; url: string }[];
   charts: { id: string; label: string; pages: string[] }[];
   page_sizes?: Record<string, [number, number]> | null;
   likes: number;
 };
-const entry = `select s.id,s.title,
+const entry = `select s.id,s.title,s.team_id,
+  (select name from otos.teams where id=s.team_id) team_name,
   coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'label',l.label,'url',l.url) order by l.created_at,l.id)
     from otos.library_links l where l.library_id=s.id),'[]') links,
   coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'label',c.label,'pages',
@@ -82,8 +85,12 @@ export function addVersion(b: Record<string, unknown>, user: string) {
   need(url || pages.length, 400, "Add a listening link, a chart or both.");
   return transaction(async (c) => {
     need(
-      (await c.query("select 1 from otos.library_songs where id=$1", [library]))
-        .rowCount,
+      (
+        await c.query(
+          "select 1 from otos.visible_library_songs($2) where id=$1",
+          [library, user],
+        )
+      ).rowCount,
       404,
       "This library song is unavailable.",
     );
@@ -102,12 +109,27 @@ export function addVersion(b: Record<string, unknown>, user: string) {
   });
 }
 
-export function searchSongs(query: string, offset: number, limit: number) {
+export function searchSongs(
+  query: string,
+  offset: number,
+  limit: number,
+  scope?: { user: string; team: string; includePublic: boolean },
+) {
   return rows<LibrarySong>(
     entry +
-      ` from otos.library_songs s where strpos(lower(s.title),lower($1))>0
-    order by (lower(s.title)=lower($1)) desc,lower(s.title),s.id limit $2 offset $3`,
-    [query, limit, offset],
+      ` from otos.visible_library_songs($4) s
+        where (s.team_id=$5 or ($6 and s.team_id is null))
+          and strpos(lower(s.title),lower($1))>0
+        order by (lower(s.title)=lower($1)) desc,s.team_id is null,lower(s.title),s.id
+        limit $2 offset $3`,
+    [
+      query,
+      limit,
+      offset,
+      scope?.user ?? null,
+      scope?.team ?? null,
+      scope?.includePublic ?? true,
+    ],
   );
 }
 export async function getLibrarySong(id: string, user?: string) {
@@ -115,7 +137,9 @@ export async function getLibrarySong(id: string, user?: string) {
   return (
     await rows<LibrarySong & { liked: boolean }>(
       entry +
-        `,(select jsonb_object_agg(p.id,jsonb_build_array(p.width,p.height)) from otos.library_pages p where p.library_id=s.id) page_sizes,exists(select 1 from otos.likes where song=s.id and member=$2) liked from otos.library_songs s where s.id=$1`,
+        `,(select jsonb_object_agg(p.id,jsonb_build_array(p.width,p.height)) from otos.library_pages p where p.library_id=s.id) page_sizes,
+          exists(select 1 from otos.likes where song=s.id and member=$2) liked
+          from otos.visible_library_songs($2) s where s.id=$1`,
       [id, user ?? null],
     )
   )[0];
@@ -126,18 +150,13 @@ export async function likeLibrarySong(
   liked: unknown,
 ) {
   need(typeof liked === "boolean", 400, "Choose a like state.");
-  if (liked) {
-    const result = await rows(
-      `with song as (select id from otos.library_songs where id=$1),
-      vote as (insert into otos.likes(song,member) select id,$2 from song on conflict do nothing)
-      select id from song`,
-      [id, member],
-    );
-    need(result.length, 404, "This song is unavailable.");
-  } else
-    await rows("delete from otos.likes where song=$1 and member=$2", [
-      id,
-      member,
-    ]);
+  const result = await rows(
+    `with song as (select id from otos.visible_library_songs($2) where id=$1),
+      vote as (insert into otos.likes(song,member) select id,$2 from song where $3 on conflict do nothing),
+      unvote as (delete from otos.likes where song in (select id from song) and member=$2 and not $3)
+     select id from song`,
+    [id, member, liked],
+  );
+  need(result.length, 404, "This song is unavailable.");
   return {};
 }

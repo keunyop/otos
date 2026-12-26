@@ -1341,8 +1341,7 @@ dialog input[type="date"]::-webkit-date-and-time-value {
   .mast[data-member] nav svg {
     display: none;
   }
-  .browse,
-  .library .pageTitle {
+  .browse {
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
@@ -1620,6 +1619,47 @@ dialog input[type="date"]::-webkit-date-and-time-value {
 }
 .songForm fieldset > label:first-child {
   margin-top: 0;
+}
+.songVisibility {
+  margin-top: 20px;
+}
+.songVisibility legend {
+  padding: 0;
+  font-weight: 650;
+}
+.songVisibility > div {
+  display: flex;
+  gap: 8px;
+}
+.songVisibility label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  margin: 7px 0;
+  padding: 6px;
+  border: 1px solid #899687;
+  border-radius: 10px;
+  font-size: 14px;
+  background: white;
+  cursor: pointer;
+}
+.songVisibility label:has(:checked) {
+  background: var(--lime);
+  color: var(--green);
+  border-color: currentColor;
+}
+.songVisibility input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+}
+.songVisibility small,
+.songToolbar small {
+  overflow-wrap: anywhere;
 }
 .songForm .saveBar {
   gap: 10px;

@@ -75,7 +75,11 @@ export function LibraryVersions({
   return (
     <>
       <div className="songToolbar">
-        <small>Shared across all teams</small>
+        <small>
+          {song.team_id
+            ? `Private to ${song.team_name}`
+            : "Shared across all teams"}
+        </small>
         <button
           className="textBtn"
           onClick={() =>
@@ -104,7 +108,10 @@ export function LibraryVersions({
         />
       )}
       {!link && !chart && (
-        <p>Add a listening link or chart for other teams to use.</p>
+        <p>
+          Add a listening link or chart for{" "}
+          {song.team_id ? "your team" : "other teams"} to use.
+        </p>
       )}
     </>
   );

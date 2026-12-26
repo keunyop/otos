@@ -28,7 +28,7 @@ import { action, message } from "./client";
 import { Modal } from "./modal";
 import styles from "./teams.module.css";
 
-function useTeams() {
+function useTeams(teamPath = "/") {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
@@ -44,7 +44,7 @@ function useTeams() {
       const result = await action(name + "-team", data);
       done?.(result);
       if (result.id || name === "leave")
-        router.push(result.id ? "/?team=" + result.id : "/");
+        router.push(result.id ? teamPath + "?team=" + result.id : "/");
       router.refresh();
     } catch (e) {
       setError(message(e));
@@ -55,8 +55,16 @@ function useTeams() {
   return { busy, error, submit, clearError: () => setError("") };
 }
 
-export function TeamBar({ teams, active }: { teams: Team[]; active: Team }) {
-  const { busy, error, submit } = useTeams();
+export function TeamBar({
+  teams,
+  active,
+  library = false,
+}: {
+  teams: Team[];
+  active: Team;
+  library?: boolean;
+}) {
+  const { busy, error, submit } = useTeams(library ? "/songs" : "/");
   return (
     <>
       <div className="teamBar">

@@ -65,9 +65,10 @@ export async function prepare(
   else
     need(
       (
-        await rows("select id from otos.library_songs where id=$1", [
-          uuid(library),
-        ])
+        await rows(
+          "select id from otos.visible_library_songs($2) where id=$1",
+          [uuid(library), owner],
+        )
       ).length,
       404,
       "This library song is unavailable.",
@@ -94,7 +95,8 @@ export async function prepare(
 export async function verify(owner: string, id: string) {
   const [u] = await rows<Upload>(
     `select * from otos.uploads u where id=$1 and owner=$2 and
-     (library_draft is not null or exists(select 1 from otos.member_sets where id=u.setlist and member=$2))`,
+     (exists(select 1 from otos.visible_library_songs($2) where id=u.library_draft)
+      or exists(select 1 from otos.member_sets where id=u.setlist and member=$2))`,
     [uuid(id), owner],
   );
   need(u, 404, "This upload has expired. Choose the photo again.");
@@ -148,7 +150,9 @@ export async function readPage(id: string, user?: string) {
     `select u.object_key,u.mime from otos.uploads u join otos.pages p on p.id=u.id
      join otos.member_sets ms on ms.id=u.setlist and ms.member=$2
      where u.id=$1 and u.verified
-     union all select object_key,mime from otos.library_pages where id=$1 limit 1`,
+     union all select p.object_key,p.mime from otos.library_pages p
+     join otos.visible_library_songs($2) s on s.id=p.library_id
+     where p.id=$1 limit 1`,
     [uuid(id), user ?? null],
   );
   need(u, 404, "This page is unavailable.");
@@ -165,8 +169,10 @@ export async function readPage(id: string, user?: string) {
 export async function copyPage(owner: string, set: string, source: string) {
   const result = await rows<{ id: string }>(
     `insert into otos.uploads(setlist,owner,object_key,mime,size,checksum,width,height,verified)
-     select $2,$3,object_key,mime,size,checksum,width,height,true from otos.library_pages
-     where id=$1 and exists(select 1 from otos.member_sets where id=$2 and member=$3) returning id`,
+     select ms.id,ms.member,p.object_key,p.mime,p.size,p.checksum,p.width,p.height,true
+     from otos.library_pages p join otos.library_songs s on s.id=p.library_id
+     join otos.member_sets ms on ms.id=$2 and ms.member=$3
+     where p.id=$1 and (s.team_id is null or s.team_id=ms.team_id) returning id`,
     [uuid(source), set, owner],
   );
   need(

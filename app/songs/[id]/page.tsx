@@ -18,8 +18,11 @@ export default async function LibrarySongPage({
   if (!song) notFound();
   return (
     <main className="songPage" key={id}>
-      <Link className="back" href="/songs">
-        <ChevronLeft /> Song library
+      <Link
+        className="back"
+        href={song.team_id ? "/songs?team=" + song.team_id : "/songs"}
+      >
+        <ChevronLeft /> {song.team_id ? "Private library" : "Song library"}
       </Link>
       <h1>{song.title}</h1>
       <LibraryVersions

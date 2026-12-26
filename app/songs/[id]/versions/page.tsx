@@ -9,8 +9,9 @@ export default async function AddVersion({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  if (!(await member())) return <PrivateSet home />;
-  const song = await getLibrarySong((await params).id);
+  const user = await member();
+  if (!user) return <PrivateSet home />;
+  const song = await getLibrarySong((await params).id, user.id);
   if (!song) notFound();
   return <Editor library={song} />;
 }

@@ -24,7 +24,7 @@ export async function mutate(action: string, b: Input, user: string) {
         ? null
         : (
             await c.query(
-              `select s.owner,t.owner team_owner from otos.setlists s
+              `select s.owner,s.team_id,t.owner team_owner from otos.setlists s
          join otos.teams t on t.id=s.team_id
          join otos.team_members m on m.team_id=t.id and m.member=$2
          where s.id=$1 for update of s for share of t,m`,
@@ -158,10 +158,17 @@ export async function mutate(action: string, b: Input, user: string) {
       let linkId = null,
         chartId = null;
       if (!library) {
+        need(
+          b.visibility === undefined ||
+            b.visibility === "public" ||
+            b.visibility === "private",
+          400,
+          "Choose a song library.",
+        );
         library = (
           await c.query(
-            "insert into otos.library_songs(id,title) values(gen_random_uuid(),$1) returning id",
-            [title],
+            "insert into otos.library_songs(id,title,team_id) values(gen_random_uuid(),$1,$2) returning id",
+            [title, b.visibility === "private" ? list.team_id : null],
           )
         ).rows[0].id;
         const original = await publishVersions(
@@ -176,9 +183,10 @@ export async function mutate(action: string, b: Input, user: string) {
       } else {
         need(
           (
-            await c.query("select 1 from otos.library_songs where id=$1", [
-              library,
-            ])
+            await c.query(
+              "select 1 from otos.library_songs where id=$1 and (team_id is null or team_id=$2)",
+              [library, list.team_id],
+            )
           ).rowCount,
           404,
           "Choose an available library song.",

@@ -40,7 +40,9 @@ export function SearchForm({
           className="textBtn"
           href={
             library
-              ? target
+              ? team
+                ? target + "?team=" + team
+                : target
               : "/?team=" + team + "&view=" + view + "#all-setlists"
           }
         >

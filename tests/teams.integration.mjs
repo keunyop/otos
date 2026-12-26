@@ -89,7 +89,12 @@ insert into otos.pages select id,$1,checksum::int from uploads`,
   );
   await db.query("commit");
   await db.query("begin");
-  for (const file of ["005_teams", "006_song_versions", "007_usernames"])
+  for (const file of [
+    "005_teams",
+    "006_song_versions",
+    "007_usernames",
+    "008_private_library",
+  ])
     await db.query(await readFile("db/" + file + ".sql", "utf8"));
 
   assert.equal(
@@ -180,6 +185,224 @@ async function enroll(u, displayName) {
   assert.ok(u.cookie);
   await send(guest, "check-code", { email, otp }, 400);
 }
+
+// At this point the drummer belongs to both teams. The platform admin belongs
+// only to the other team, and the singer is the private team's owner.
+async function checkPrivateLibrary(team, set, otherSet, owner) {
+  const title = "Rehearsal " + seed;
+  const song = uid();
+  const uploads = await sql(
+    `insert into otos.uploads(owner,setlist,object_key,mime,size,checksum,verified,width,height)
+     select $1,$2,'private/'||n,'image/png',100,n,true,320,480
+     from generate_series(1,2) n returning id`,
+    [owner, set],
+  );
+  const data = {
+    title,
+    set,
+    song,
+    visibility: "private",
+    listeningUrl: "https://example.org/rehearsal",
+    pages: uploads.map((p) => p.id),
+  };
+  await send(band, "add-song", { ...data, visibility: "typo" }, 400);
+  await send(band, "add-song", data);
+  const [{ library_id: id }] = await sql(
+    "select library_id from otos.songs where id=$1",
+    [song],
+  );
+  const api = "/api/library?id=" + id;
+  const detail = "/songs/" + id;
+  const matches = "/api/library?q=Rehearsal";
+  const library = "/songs?team=" + team;
+  const response = await get(stranger, api);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  const item = await response.json();
+  assert.equal(item.team_id, team);
+  assert.equal(item.links[0].url, data.listeningUrl);
+  const pages = item.charts[0].pages;
+  assert.equal(pages.length, 2);
+  const sheet = "/api/sheet/" + pages[0];
+  assert.equal((await get(stranger, sheet)).status, 307);
+  for (const path of [library, detail, detail + "/versions"])
+    assert.ok((await (await get(stranger, path)).text()).includes(title));
+  for (const who of [guest, leader]) {
+    for (const path of [library, detail, detail + "/versions", "/songs"])
+      assert.ok(!(await (await get(who, path)).text()).includes(title));
+    assert.equal((await get(who, api)).status, 404);
+    assert.equal((await get(who, sheet)).status, 404);
+    assert.equal((await get(who, matches + "&set=" + set)).status, 404);
+  }
+  for (const who of [guest, stranger, band])
+    assert.deepEqual(await (await get(who, matches)).json(), []);
+  assert.deepEqual(
+    await (await get(stranger, matches + "&set=" + otherSet)).json(),
+    [],
+  );
+  const [match] = await (await get(stranger, matches + "&set=" + set)).json();
+  assert.equal(match.id, id);
+  for (const who of [stranger, leader]) {
+    await send(who, "copy-photo", { id: pages[0], set: otherSet }, 404);
+    await send(
+      who,
+      "add-song",
+      { title, source: id, song: uid(), set: otherSet, pages: [] },
+      404,
+    );
+  }
+  for (const liked of [true, false]) {
+    await send(leader, "library-like", { id, liked }, 404);
+    await send(stranger, "library-like", { id, liked });
+    assert.equal((await (await get(stranger, api)).json()).liked, liked);
+  }
+  const photo = {
+    library: id,
+    mime: "image/png",
+    size: 100,
+    checksum: Buffer.alloc(32).toString("base64"),
+  };
+  await send(leader, "prepare-version-photo", photo, 404);
+  const draft = await send(stranger, "prepare-version-photo", photo);
+  assert.equal((await get(stranger, "/api/sheet/" + draft.id)).status, 404);
+  const version = {
+    library: id,
+    label: "Alternate",
+    listeningUrl: "https://example.org/alternate",
+    pages: [],
+  };
+  await send(leader, "add-version", version, 404);
+  await send(stranger, "add-version", version);
+
+  const next = uid();
+  await send(band, "create-setlist", {
+    team,
+    set: next,
+    title: "Later rehearsal",
+    date: "2031-03-11",
+  });
+  const copies = [];
+  for (const page of pages)
+    copies.push(
+      (await send(stranger, "copy-photo", { id: page, set: next })).id,
+    );
+  const reused = {
+    set: next,
+    title,
+    song: uid(),
+    source: id,
+    listeningUrl: version.listeningUrl,
+    pages: copies,
+  };
+  await send(stranger, "add-song", reused);
+  const path = "/setlists/" + next + "/songs/" + reused.song;
+  assert.ok(
+    (await (await get(stranger, path + "/edit")).text()).includes(
+      version.label,
+    ),
+  );
+  await send(stranger, "edit-song", {
+    ...reused,
+    pages: [...copies].reverse(),
+  });
+  for (const [dateSong, expected, url] of [
+    [song, data.pages, data.listeningUrl],
+    [reused.song, [...copies].reverse(), version.listeningUrl],
+  ]) {
+    const [saved] = await sql(
+      `select listening_url,array(select id from otos.pages where song=s.id order by position) pages
+       from otos.songs s where id=$1`,
+      [dateSong],
+    );
+    assert.equal(saved.listening_url, url);
+    assert.deepEqual(saved.pages, expected);
+  }
+  await send(band, "delete-song", { set, song });
+  const preserved = await (await get(band, api)).json();
+  assert.deepEqual(preserved.charts, item.charts);
+  assert.equal(preserved.links[1].url, version.listeningUrl);
+  assert.equal((await get(guest, sheet)).status, 404);
+  console.log(
+    "Team-only search, versions, likes, cross-team denial and dated copies passed",
+  );
+  return async () => {
+    for (const url of [api, sheet, "/api/sheet/" + copies[0]])
+      assert.equal((await get(stranger, url)).status, 404);
+    await send(stranger, "verify-photo", { id: draft.id }, 404);
+    await send(stranger, "add-version", version, 404);
+    assert.equal((await get(band, sheet)).status, 307);
+  };
+}
+
+async function checkPrivateLibraryUI(page, checkWidth, png, team) {
+  const [set] = await sql(
+    "select id from otos.setlists where title='Synthetic Service 3'",
+  );
+  const add = "/setlists/" + set.id + "/add";
+  const title = "Evening " + seed;
+  await page.goto(add);
+  const privateChoice = page.getByRole("radio", { name: "Private library" });
+  const publicChoice = page.getByRole("radio", { name: "Public library" });
+  assert.ok(await publicChoice.isChecked());
+  await publicChoice.press("ArrowRight");
+  assert.ok(await privateChoice.isChecked());
+  await page.getByText(/Only members of KBCV Bluetyouth/).waitFor();
+  await page.getByLabel("Song title").fill(title);
+  await page.getByLabel("Listening link").fill("https://example.org/evening");
+  await page.getByLabel("Choose photos").setInputFiles({
+    name: "chart.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await checkWidth("private song form");
+  await page.getByRole("button", { name: "Save & add another" }).click();
+  await page.getByText(/Added “Evening/).waitFor({ timeout: 15000 });
+  assert.ok(await privateChoice.isChecked());
+  await page.getByLabel("Song title").fill(title);
+  await page.getByRole("button", { name: /Evening .*Private/ }).click();
+  await page.getByText("Private library · " + title).waitFor();
+  assert.equal(await publicChoice.count(), 0);
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  assert.ok(await privateChoice.isChecked());
+
+  await page.goto("/songs");
+  assert.equal(await page.getByText(title, { exact: true }).count(), 0);
+  await page.getByRole("link", { name: "Private library" }).click();
+  const entry = page.getByRole("link", { name: new RegExp(title) });
+  await entry.waitFor();
+  await checkWidth("private library");
+  await page
+    .getByRole("searchbox", { name: "Search by song title" })
+    .fill(title);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("link", { name: "Clear search" }).click();
+  await page.waitForURL("/songs?team=" + team);
+  await entry.click();
+  await page.getByText("Private to KBCV Bluetyouth").waitFor();
+  const id = new URL(page.url()).pathname.split("/").at(-1);
+  await page.getByRole("button", { name: "Add version" }).click();
+  await page.getByLabel("Version name").fill("Choir chart");
+  await page.getByLabel("Choose photos").setInputFiles({
+    name: "choir.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await page.getByRole("button", { name: "Save team version" }).click();
+  await page.getByLabel("Chart version").waitFor({ timeout: 15000 });
+  const saved = await (await get(leader, "/api/library?id=" + id)).json();
+  assert.equal(saved.team_id, team);
+  assert.equal(saved.charts[1].label, "Choir chart");
+  for (const chart of saved.charts) {
+    const url = "/api/sheet/" + chart.pages[0];
+    assert.equal((await get(leader, url)).status, 307);
+    assert.equal((await get(guest, url)).status, 404);
+    assert.equal((await get(band, url)).status, 404);
+  }
+  assert.equal((await get(guest, "/api/library?id=" + id)).status, 404);
+  console.log(
+    "Mobile private registration, search, reuse and team chart upload passed",
+  );
+}
+
 async function checkPractice(page, checkWidth, url, account) {
   const practice = page.locator("#practice");
   const dialog = page.getByRole("dialog");
@@ -512,6 +735,10 @@ try {
     ),
   );
   await send(stranger, "select-team", { team: origin.team_id });
+  const [u] = await sql('select id from otos."user" where email=$1', [
+    seed + "singer@example.test",
+  ]);
+  const checkRevocation = await checkPrivateLibrary(team, set, origin.id, u.id);
   await send(stranger, "leave-team", { team: origin.team_id });
   await send(stranger, "select-team", { team: origin.team_id }, 404);
   const cancelled = await send(band, "invite-team", { team });
@@ -520,9 +747,6 @@ try {
   console.log("Teams, admin management, private routes, one-use invite passed");
   const lib = original.library_id;
   const [item] = await (await get(guest, "/api/library?q=Morning")).json();
-  const [u] = await sql('select id from otos."user" where email=$1', [
-    seed + "singer@example.test",
-  ]);
   const [draft] = await sql(
     `insert into otos.uploads(owner,library_draft,object_key,mime,size,checksum,verified,width,height)
  values($1,$2,$3,'image/png',100,'3',true,320,480) returning id`,
@@ -585,6 +809,7 @@ try {
     seed + "drummer@example.test",
   ]);
   await send(leader, "remove-team", { team, member: singer.id });
+  await checkRevocation();
   assert.equal((await get(stranger, "/api/recording/" + audio.id)).status, 404);
   await send(
     stranger,
@@ -877,6 +1102,7 @@ try {
   console.log(
     "Chart-only publication and version selection passed using local storage fixture",
   );
+  await checkPrivateLibraryUI(page, checkWidth, png, origin.team_id);
   await ctx.clearCookies();
   await page.goto("/");
   await page.getByRole("button", { name: "Create account" }).click();
@@ -939,6 +1165,16 @@ try {
   await page.getByLabel("Invite code").fill(join.code);
   await page.getByRole("button", { name: "Join team" }).click();
   await page.getByText(details.title).first().waitFor();
+  await page.getByRole("link", { name: "Song library" }).click();
+  await page.getByRole("link", { name: "Private library" }).click();
+  const rehearsal = page.getByText("Rehearsal " + seed, { exact: true });
+  await rehearsal.waitFor();
+  const picker = page.getByLabel("Current team");
+  await picker.selectOption({ label: "Evening band" });
+  await page.getByText(/Choose Private library when adding/).waitFor();
+  assert.equal(await rehearsal.count(), 0);
+  await picker.selectOption(team);
+  await rehearsal.waitFor();
   await page.getByRole("link", { name: "Manage", exact: true }).click();
   await page.getByRole("button", { name: "Leave team" }).waitFor();
   assert.equal(

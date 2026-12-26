@@ -81,6 +81,7 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
   const formRef = useRef<HTMLFormElement>(null),
     [query, setQuery] = useState(""),
     [source, setSource] = useState<LibrarySong | null>(catalog ?? null),
+    [visibility, setVisibility] = useState<"public" | "private">("public"),
     [linkId, setLinkId] = useState(song?.link_id ?? ""),
     [chartId, setChartId] = useState(song?.chart_id ?? ""),
     [saved, setSaved] = useState("");
@@ -151,6 +152,8 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
     ) as HTMLInputElement;
     title.value = item.title;
     chooseLink(item, item.links[0]?.id ?? "");
+    // Removing a private match keeps its title in the form. Keep it private too.
+    if (item.team_id) setVisibility("private");
     setQuery("");
     setSource(item);
   }
@@ -298,6 +301,7 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
         description,
         listeningUrl,
         source: source?.id,
+        visibility: song || source ? undefined : visibility,
         pages: ids,
       });
       if (another) {
@@ -378,8 +382,11 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
             <>
               <p>
                 Add a listening link, a chart or both to{" "}
-                <strong>{library.title}</strong>. Anyone browsing the library
-                can use them. Existing setlists stay the same.
+                <strong>{library.title}</strong>.{" "}
+                {library.team_id
+                  ? `Only members of ${library.team_name} can use this version.`
+                  : "Anyone browsing the library can use this version."}{" "}
+                Existing setlists stay the same.
               </p>
               <label>
                 Version name
@@ -406,7 +413,7 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
                   placeholder={
                     song ? undefined : "Search or enter a song title"
                   }
-                  onChange={(e) => {
+                  onInput={(e) => {
                     setQuery(e.currentTarget.value);
                     setSaved("");
                   }}
@@ -417,12 +424,15 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
               <small id="song-help">
                 {song || source
                   ? "Your edits apply only to this setlist."
-                  : "Choose a match, or save a new song to share its title, link and sheets in the public library. Band notes stay private."}
+                  : "Choose a match or enter a new title. Band notes stay in this setlist."}
               </small>
               {source && (
                 <>
                   <div className="selectedSong">
-                    <strong>From library · {source.title}</strong>
+                    <strong>
+                      {source.team_id ? "Private library" : "Public library"} ·{" "}
+                      {source.title}
+                    </strong>
                     {!song && (
                       <button
                         type="button"
@@ -458,12 +468,44 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
                     target="_blank"
                     rel="noopener"
                   >
-                    Add a shared version ↗
+                    {source.team_id
+                      ? "Add a team version"
+                      : "Add a shared version"}{" "}
+                    ↗
                   </Link>
                 </>
               )}
               {!song && !source && (
-                <SongMatches query={query} choose={choose} />
+                <>
+                  <SongMatches set={list.id} query={query} choose={choose} />
+                  <fieldset
+                    className="songVisibility"
+                    aria-describedby="visibility-help"
+                  >
+                    <legend>Save new song to</legend>
+                    <div>
+                      {(["public", "private"] as const).map((value) => (
+                        <label key={value}>
+                          <input
+                            type="radio"
+                            name="visibility"
+                            value={value}
+                            checked={visibility === value}
+                            onChange={() => setVisibility(value)}
+                          />
+                          {value === "private"
+                            ? "Private library"
+                            : "Public library"}
+                        </label>
+                      ))}
+                    </div>
+                    <small id="visibility-help" aria-live="polite">
+                      {visibility === "private"
+                        ? `Only members of ${list.team_name} can see the title, link and charts.`
+                        : "Anyone can see the title, link and charts."}
+                    </small>
+                  </fieldset>
+                </>
               )}
               <label>
                 Band notes <em>Optional</em>
@@ -590,7 +632,9 @@ export function Editor({ list, song, catalog, library }: EditorProps) {
             {busy
               ? state || "Working…"
               : library
-                ? "Publish version"
+                ? library.team_id
+                  ? "Save team version"
+                  : "Publish version"
                 : "Save song"}
           </button>
           {!song && !library && (

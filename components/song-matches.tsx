@@ -2,9 +2,11 @@
 import { useEffect, useState } from "react";
 import type { LibrarySong } from "@/lib/library";
 export function SongMatches({
+  set,
   query,
   choose,
 }: {
+  set: string;
   query: string;
   choose: (s: LibrarySong) => void;
 }) {
@@ -19,9 +21,12 @@ export function SongMatches({
     const timer = setTimeout(async () => {
       if (!query.trim()) return;
       try {
-        const r = await fetch("/api/library?q=" + encodeURIComponent(query), {
-          signal: ctl.signal,
-        });
+        const r = await fetch(
+          "/api/library?" + new URLSearchParams({ set, q: query }),
+          {
+            signal: ctl.signal,
+          },
+        );
         if (!r.ok) throw Error();
         const items = await r.json();
         if (!ctl.signal.aborted) setMatches(items);
@@ -35,7 +40,7 @@ export function SongMatches({
       clearTimeout(timer);
       ctl.abort();
     };
-  }, [query]);
+  }, [query, set]);
   if (!query.trim()) return null;
   return (
     <>
@@ -45,7 +50,7 @@ export function SongMatches({
           {loading
             ? "Searching…"
             : matches.length
-              ? "From the song library"
+              ? "Matching songs"
               : "No match. Save to create a new song."}
         </small>
       )}
@@ -56,8 +61,9 @@ export function SongMatches({
               <button type="button" onClick={() => choose(s)}>
                 <strong>{s.title}</strong>
                 <small>
-                  {s.links.length} {s.links.length === 1 ? "link" : "links"} ·{" "}
-                  {s.charts.length} {s.charts.length === 1 ? "chart" : "charts"}
+                  {s.team_id ? "Private" : "Public"} · {s.links.length}{" "}
+                  {s.links.length === 1 ? "link" : "links"} · {s.charts.length}{" "}
+                  {s.charts.length === 1 ? "chart" : "charts"}
                 </small>
               </button>
             </li>
